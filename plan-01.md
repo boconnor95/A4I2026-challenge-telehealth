@@ -218,16 +218,15 @@ INNER JOIN clinic_dist AS d USING (census_tract_geoid);
 ```
 
 #### 2.2 Train Explainable BigQuery ML Model
-Train a linear regression model with global explainability enabled:
+Train an interpretable linear regression model with global explainability enabled:
 ```sql
 CREATE OR REPLACE MODEL `ms_a4i_telehealth.checkup_gap_model`
 OPTIONS(
-  model_type = 'linear_reg',
+  model_type = 'LINEAR_REG',
   input_label_cols = ['checkup_gap_pct_pts'],
-  enable_global_explain = TRUE,
-  data_split_method = 'AUTO_SPLIT'
+  enable_global_explain = TRUE
 ) AS
-SELECT * EXCEPT(census_tract_geoid, county_fips, county_name)
+SELECT * EXCEPT(census_tract_geoid, state_code)
 FROM `ms_a4i_telehealth.v_tract_training_features`;
 ```
 
@@ -244,25 +243,21 @@ FROM ML.EVALUATE(MODEL `ms_a4i_telehealth.checkup_gap_model`);
 *Note: Because CDC PLACES is 100% empirical surveillance data, an $R^2$ between 0.35 and 0.65 is expected and scientifically defensible. An $R^2 = 1.0$ indicates target leakage.*
 
 #### 2.4 Verify Feature Attributions (`ML.EXPLAIN_PREDICT`)
-Test local feature attributions for a sample tract:
+Test local feature attributions for the top prioritized tracts:
 ```sql
 SELECT
   census_tract_geoid,
-  county_name,
-  predicted_checkup_gap_pct_pts,
-  top_feature_attributions[OFFSET(0)].feature AS top_barrier_1,
-  top_feature_attributions[OFFSET(0)].attribution AS barrier_1_weight,
-  top_feature_attributions[OFFSET(1)].feature AS top_barrier_2,
-  top_feature_attributions[OFFSET(1)].attribution AS barrier_2_weight,
-  top_feature_attributions[OFFSET(2)].feature AS top_barrier_3,
-  top_feature_attributions[OFFSET(2)].attribution AS barrier_3_weight
+  rural_urban_context,
+  ROUND(checkup_gap_pct_pts, 2) AS actual_gap_pts,
+  ROUND(predicted_checkup_gap_pct_pts, 2) AS predicted_gap_pts,
+  top_feature_attributions
 FROM ML.EXPLAIN_PREDICT(
   MODEL `ms_a4i_telehealth.checkup_gap_model`,
   (SELECT * FROM `ms_a4i_telehealth.v_tract_training_features`),
   STRUCT(3 AS top_k_features)
 )
 ORDER BY predicted_checkup_gap_pct_pts DESC
-LIMIT 5;
+LIMIT 10;
 ```
 
 ---
