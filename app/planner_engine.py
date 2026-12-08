@@ -12,14 +12,17 @@ from pathlib import Path
 from typing import Any
 from google.cloud import bigquery
 
-_LOCAL_ADC = Path("/Users/boconnor/opt/anaconda3/envs/gcp-hackathon/gcloud/application_default_credentials.json")
-if not os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") and _LOCAL_ADC.is_file():
-    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(_LOCAL_ADC)
 
 PROJECT_ID = os.environ.get("GOOGLE_CLOUD_PROJECT", "qwiklabs-gcp-00-bf8ffd42eeb5")
 DATASET_ID = os.environ.get("A4I_DATASET", "ms_a4i_telehealth")
 BQ_LOCATION = os.environ.get("A4I_LOCATION", "US")
 
+# Tract-Level Simulation Package Costs:
+# Grounded in empirical unit costs from agent.tools.triage_rules:
+# - Mobile Clinic Van ($95,000): $90,000 shared annual van operating cost (Pew / Advisory Board) + $5,000 NEMT coordination
+# - Wireline Broadband ($85,000): Anchor wireline extension subsidy (~16 BSL locations x $5,450/loc, NTIA BEAD MS)
+# - Telehealth Kiosk ($55,000): Turnkey site deployment ($12,000 NM library kiosk hardware + ADA acoustic booth & vitals station)
+# - Cellular Tablet Kit ($35,000): Tract cohort lending bundle (~35 households x $1,020/household, VA OIG benchmark)
 DEFAULT_UNIT_COSTS: dict[str, int] = {
     "mobile_clinic_van": 95000,
     "wireline_broadband_subsidy": 85000,
