@@ -130,8 +130,20 @@ SELECT * FROM ML.EVALUATE(MODEL `qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth.
 ## 5. Repository Structure & Technology Stack
 
 - **`agent/`**: Team ADK & BigQuery ML triage agent package (`agent/closure_triage/agent.py`, `agent/agent.py`, `agent/tools/*`, `tools.yaml`).
+- **`healthcare-assistant/`**: Dedicated healthcare assistant package with nested `agent/` directory, full setup instructions, and Cloud Run deployment scripts (see [`healthcare-assistant/README.md`](healthcare-assistant/README.md)).
 - **`app/`**: Interactive FastAPI web UI (`app/main.py`, `app/planner_engine.py`, `app/static/*`) wired directly to `agent/` for conversational ADK triage alongside live budget scenario simulation, spatial map rendering, and board memo generation.
 - **`sql/` & `scripts/`**: BigQuery ML & view DDL (`sql/01_bqml_pipeline.sql`), model training (`scripts/build_bqml.py`), view & mart materialization (`scripts/create_views_and_mart.py`), SQL reference queries (`scripts/01..05_*.sql`), and data loader (`scripts/load.sh`).
 - **`Dockerfile` & `requirements.txt`**: Containerized deployment for **Google Cloud Run** (`us-central1`, project `qwiklabs-gcp-00-bf8ffd42eeb5`).
+
+### Quick Start: Launching ADK Web UI
+To launch the interactive ADK Web UI locally or in Cloud Shell:
+```bash
+# In healthcare-assistant/agent or agent/
+cd healthcare-assistant/agent
+pip install -r requirements.txt
+
+# For Cloud Shell / remote proxy environments (prevents 403 Forbidden on chunk JS files):
+adk web . --allow_origins="*" --host 0.0.0.0 --port 8000
+```
 
 See [plan-01.md](plan-01.md) for the full architecture diagram, live BigQuery SQL definitions, and implementation checklist.

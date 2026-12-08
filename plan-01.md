@@ -132,9 +132,10 @@ ORDER BY predicted_checkup_gap_pct_pts DESC;
 
 ## 4. Application & Deployment Architecture
 
-- **Agent Package (`agent/` on `main`):**
+- **Agent Package (`agent/` on `main` and `healthcare-assistant/agent/`):**
   - `agent/closure_triage/agent.py` defines the ADK `root_agent` (`closure_triage`) with live `explain_tract_barriers`, `recommend_intervention`, and `run_equity_audit` tools querying `ms_a4i_telehealth`.
   - `agent/agent.py` & `agent/tools/*` implement `handle_planning_request` and `get_closure_impacted_tracts`.
+  - `healthcare-assistant/agent/` provides the self-contained ADK agent package ready for `adk web . --allow_origins="*" --host 0.0.0.0 --port 8000` and independent Cloud Run deployment.
 - **FastAPI Backend & Interactive UI (`app/main.py`, `app/planner_engine.py`, `app/static/`):**
   - Imports and runs `main`'s `agent/` directly for `/api/chat`, `/api/triage`, and `/api/impacted-tracts` while serving the interactive map, budget controls, and board memo dashboard at `/`.
 - **Cloud Run Deployment:**
