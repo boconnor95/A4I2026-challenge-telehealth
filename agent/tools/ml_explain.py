@@ -9,6 +9,7 @@ Executes ML.EXPLAIN_PREDICT against checkup_gap_model to obtain:
 """
 
 from __future__ import annotations
+import math
 from typing import Dict, Any, List, Optional
 try:
     import pandas as pd
@@ -99,7 +100,14 @@ def query_ml_explain_predict(
     if county_filter:
         merged = merged[merged["county_name"].isin(county_filter)]
 
-    return merged.to_dict(orient="records")
+    records = merged.to_dict(orient="records")
+    for r in records:
+        for k, v in list(r.items()):
+            if pd is not None and pd.isna(v):
+                r[k] = None
+            elif isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                r[k] = None
+    return records
 
 
 def check_closure_proximity(

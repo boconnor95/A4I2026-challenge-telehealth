@@ -43,9 +43,9 @@ flowchart TD
         MART["tract_planning_mart<br/>(65 rows, 64 cols · Master Serving Table)"]
     end
 
-    subgraph Layer3["3. Agent Package (agent/ in main)"]
-        ADK["agent/closure_triage/agent.py (ADK root_agent)<br/>• explain_tract_barriers()<br/>• recommend_intervention()<br/>• run_equity_audit()"]
-        TOOLS["agent/agent.py & agent/tools/*<br/>• get_closure_impacted_tracts()<br/>• handle_planning_request()"]
+    subgraph Layer3["3. Agent Package (agent/ & agent/tools/)"]
+        ADK["agent/agent.py (SYSTEM_PROMPT & handle_planning_request)"]
+        TOOLS["agent/tools/*<br/>• ml_explain.py (query_ml_explain_predict, check_closure_proximity)<br/>• triage_rules.py (match_tract_intervention)<br/>• equity_audit.py (run_post_output_equity_audit)"]
     end
 
     subgraph Layer4["4. Web App & Cloud Run Deployment (app/)"]
@@ -87,7 +87,7 @@ All SQL objects live in `qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth`.
 ### 3.2 Analytical & Explainability Views (4 Total)
 
 1. **`v_tract_training_features`** (`65 rows`, `12 cols`) — Clean, leakage-free, collinearity-free, race-free feature view for `checkup_gap_model` and `checkup_gap_baseline_linear`.
-2. **`v_tract_features_keyed`** (`65 rows`, `16 cols`) — Keyed feature & percentile-ranking view consumed by `agent/closure_triage/agent.py` (`explain_tract_barriers` and `recommend_intervention`), adding `county_name`, `km_to_nearest_clinic`, `diabetes_pct`, and `hypertension_pct`.
+2. **`v_tract_features_keyed`** (`65 rows`, `16 cols`) — Extended keyed feature & percentile-ranking view adding `county_name`, `km_to_nearest_clinic`, `diabetes_pct`, and `hypertension_pct` on top of `v_tract_training_features`.
 3. **`v_tract_explain_predict`** (`65 rows`, `7 cols`) — Live SQL view returning `checkup_gap_model` predictions and top-3 `ML.EXPLAIN_PREDICT` feature attributions per tract alongside `county_name`.
 4. **`v_closure_impact_tracts`** (`1,170 rows`, `11 cols`) — Pairwise spatial proximity view (`65 tracts × 18 closures`) with `distance_km` and `within_25km_impact_zone`.
 
@@ -133,8 +133,8 @@ ORDER BY predicted_checkup_gap_pct_pts DESC;
 ## 4. Application & Deployment Architecture
 
 - **Agent Package (`agent/` on `main` and `healthcare-assistant/agent/`):**
-  - `agent/closure_triage/agent.py` defines the ADK `root_agent` (`closure_triage`) with live `explain_tract_barriers`, `recommend_intervention`, and `run_equity_audit` tools querying `ms_a4i_telehealth`.
-  - `agent/agent.py` & `agent/tools/*` implement `handle_planning_request` and `get_closure_impacted_tracts`.
+  - `agent/agent.py` defines `SYSTEM_PROMPT` and `handle_planning_request`.
+  - `agent/tools/` provides `bq_client.py`, `ml_explain.py` (`query_ml_explain_predict`, `check_closure_proximity`), `triage_rules.py` (`match_tract_intervention`), and `equity_audit.py` (`run_post_output_equity_audit`).
   - `healthcare-assistant/agent/` provides the self-contained ADK agent package ready for `adk web . --allow_origins="*" --host 0.0.0.0 --port 8000` and independent Cloud Run deployment.
 - **FastAPI Backend & Interactive UI (`app/main.py`, `app/planner_engine.py`, `app/static/`):**
   - Imports and runs `main`'s `agent/` directly for `/api/chat`, `/api/triage`, and `/api/impacted-tracts` while serving the interactive map, budget controls, and board memo dashboard at `/`.

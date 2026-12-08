@@ -141,7 +141,7 @@ uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 
 Test the endpoints:
 - **Health check:** `curl http://localhost:8080/health`
-- **Triage run:** `curl -X POST http://localhost:8080/api/triage -H "Content-Type: application/json" -d '{"budget_limit": 1000000.0}'`
+- **Triage run:** `curl -X POST http://localhost:8080/api/triage -H "Content-Type: application/json" -d '{"budget_limit": 1800000.0}'`
 - **Closure impacted tracts:** `curl -X POST http://localhost:8080/api/impacted-tracts -H "Content-Type: application/json" -d '{"buffer_km": 25.0}'`
 
 ---

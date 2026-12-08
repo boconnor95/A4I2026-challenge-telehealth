@@ -37,7 +37,7 @@ app.add_middleware(
 )
 
 class TriageRequest(BaseModel):
-    budget_limit: Optional[float] = 1000000.0
+    budget_limit: Optional[float] = 1800000.0
     county_filter: Optional[List[str]] = None
     user_query: Optional[str] = None
 
@@ -59,7 +59,7 @@ def get_prompt():
 def run_triage(req: TriageRequest):
     try:
         result = handle_planning_request(
-            budget_limit=req.budget_limit or 1000000.0,
+            budget_limit=req.budget_limit or 1800000.0,
             county_filter=req.county_filter,
             user_query=req.user_query
         )

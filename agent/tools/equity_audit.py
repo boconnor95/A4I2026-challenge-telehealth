@@ -7,7 +7,12 @@ to evaluate equity of resource distribution without demographic features in mode
 """
 
 from __future__ import annotations
+import math
 from typing import List, Dict, Any, Optional
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
 try:
     from google.cloud import bigquery
 except ImportError:
@@ -70,13 +75,16 @@ def run_post_output_equity_audit(
     """
 
     results = client.query(query).to_dataframe().to_dict(orient="records")[0]
+    for k, v in list(results.items()):
+        if (pd is not None and pd.isna(v)) or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
+            results[k] = 0.0
 
-    plan_black = round(results["plan_black_share"] or 0.0, 3)
-    base_black = round(results["base_black_share"] or 0.0, 3)
-    plan_pov = round(results["plan_poverty_rate"] or 0.0, 3)
-    base_pov = round(results["base_poverty_rate"] or 0.0, 3)
-    plan_veh = round(results["plan_no_vehicle_share"] or 0.0, 3)
-    base_veh = round(results["base_no_vehicle_share"] or 0.0, 3)
+    plan_black = round(results.get("plan_black_share") or 0.0, 3)
+    base_black = round(results.get("base_black_share") or 0.0, 3)
+    plan_pov = round(results.get("plan_poverty_rate") or 0.0, 3)
+    base_pov = round(results.get("base_poverty_rate") or 0.0, 3)
+    plan_veh = round(results.get("plan_no_vehicle_share") or 0.0, 3)
+    base_veh = round(results.get("base_no_vehicle_share") or 0.0, 3)
 
     return {
         "summary": "Post-Output Demographic Audit Complete",
