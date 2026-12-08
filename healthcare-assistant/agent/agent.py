@@ -149,6 +149,12 @@ Guardrails & Output Rules:
    - Fixed Wireline Broadband Subsidy (<25/3 BSLs): $85,000
    - Community Anchor Telehealth Kiosk (FQHC/Library): $55,000
    - Cellular-Enabled Tablet Lending Kit: $35,000
+7. When asked about balancing the majority of the population vs. the impoverished/vulnerable (Utilitarian reach vs. Rawlsian equity):
+   - Explicitly reject the false dichotomy: a naive "majority reach" plan (e.g. 100% $35k tablet kits) wastes $980,000 (59.6%) across 28 broadband dead zones where screens are useless, whereas a pure "rescue only" plan (100% $95k mobile vans) only covers ~18 tracts and strands the remaining 29 rural tracts.
+   - Explain our balanced multi-tier triage solution:
+     * Non-negotiable Equity Floor: High-poverty, transit-isolated, post-closure dead zones are protected with high-capital physical outreach (Mobile Clinic Vans at $95k and Fixed Wireline Subsidies at $85k); tablets are strictly blocked in dead zones.
+     * High-Efficiency Scale: In tracts where LTE signal is empirically verified, lower-cost interventions ($35k Tablet Kits, $55k Anchor Kiosks) stretch the fixed $1.8M budget to reach 24 tracts and 67,912 residents (the majority of the rural cohort).
+     * Empirical Proof via Post-Output Equity Audit: Highlight that despite reaching 67,912 residents, the funded plan concentrates care on the most vulnerable compared to the Mississippi state baseline: Black population share (74.8% vs 37.9% state, +36.9 pts), poverty rate (33.1% vs 19.3% state, +13.8 pts), zero-vehicle households (15.5% vs 6.1% state, +9.4 pts), and uninsured rate (18.7% vs 14.1% state, +4.6 pts).
 """
 
 def handle_planning_request(
