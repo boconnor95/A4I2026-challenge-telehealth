@@ -37,9 +37,25 @@ gcloud config set project qwiklabs-gcp-00-bf8ffd42eeb5
 gcloud auth application-default login
 ```
 
-Set required environment variables:
+Set required environment variables (choose Option A or B):
+
+#### Option A: Vertex AI (Recommended for Cloud Shell & GCP — No API Key needed)
+In Google Cloud Shell, use your existing GCP Application Default Credentials:
 
 ```bash
+export GOOGLE_GENAI_USE_VERTEXAI=TRUE
+export GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-00-bf8ffd42eeb5
+export GOOGLE_CLOUD_LOCATION=us-central1
+export BIGQUERY_DATASET=ms_a4i_telehealth
+export MODEL_NAME=gemini-2.5-flash
+```
+
+#### Option B: Google AI Studio API Key
+If you prefer using a direct Gemini API key from [Google AI Studio](https://aistudio.google.com/):
+
+```bash
+export GOOGLE_GENAI_USE_VERTEXAI=FALSE
+export GEMINI_API_KEY="your-gemini-api-key-here"
 export GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-00-bf8ffd42eeb5
 export BIGQUERY_DATASET=ms_a4i_telehealth
 export MODEL_NAME=gemini-2.5-flash
