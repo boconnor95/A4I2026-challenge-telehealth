@@ -1,6 +1,5 @@
 """FastAPI server hosting the Interactive MS Delta Allocation UI (`app/static`)
-while delegating conversational & triage reasoning directly to the `main` branch's
-`agent/` package (`agent.agent` and `agent.tools.*`).
+while delegating all ADK agent reasoning and tools to `agent.agent.root_agent`.
 """
 
 from __future__ import annotations
@@ -20,221 +19,24 @@ os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "TRUE")
 os.environ.setdefault("BQ_DATASET", "ms_a4i_telehealth")
 os.environ.setdefault("BIGQUERY_DATASET", "ms_a4i_telehealth")
 os.environ.setdefault("A4I_DATASET", "ms_a4i_telehealth")
-os.environ.setdefault("GEMINI_MODEL", os.environ.get("MODEL", "gemini-2.5-flash"))
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-import google.auth
-import google.auth.transport.requests
-from google.adk.agents import LlmAgent
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
-from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
 from google.genai import types as genai_types
 from pydantic import BaseModel, Field
 
-# Import all agent orchestration & tool modules directly from `main`'s `agent/` & `agent/tools/`
-from agent.agent import SYSTEM_PROMPT, handle_planning_request
-from agent.tools.equity_audit import run_post_output_equity_audit
-from agent.tools.ml_explain import check_closure_proximity, query_ml_explain_predict
-from agent.tools.triage_rules import match_tract_intervention
+from agent.agent import SYSTEM_PROMPT, handle_planning_request, root_agent
+from agent.tools.ml_explain import check_closure_proximity
 from app import planner_engine as engine
 
 PROJECT_ID = os.environ["GOOGLE_CLOUD_PROJECT"]
 DATASET_ID = os.environ["BIGQUERY_DATASET"]
-ADK_MODEL = os.environ.get("MODEL", "gemini-2.5-flash")
 APP_NAME = "ms_delta_closure_triage"
 STATIC_DIR = Path(__file__).parent / "static"
-
-_cached_creds = None
-
-
-def _bigquery_mcp_header_provider(_readonly_context=None) -> dict[str, str]:
-    """Mints OAuth headers for Google's hosted BigQuery MCP server."""
-    global _cached_creds
-    if _cached_creds is None:
-        _cached_creds, _ = google.auth.default(
-            scopes=["https://www.googleapis.com/auth/cloud-platform"]
-        )
-    if not _cached_creds.valid or _cached_creds.expired or not _cached_creds.token:
-        _cached_creds.refresh(google.auth.transport.requests.Request())
-    return {
-        "Authorization": f"Bearer {_cached_creds.token}",
-        "x-goog-user-project": PROJECT_ID,
-    }
-
-
-VALID_COUNTIES = {
-    "Leflore County",
-    "Coahoma County",
-    "Bolivar County",
-    "Washington County",
-    "Sunflower County",
-    "Hinds County",
-}
-
-
-def _normalize_counties(raw: list[str]) -> list[str] | None:
-    normalized: list[str] = []
-    for item in raw:
-        c = item.strip()
-        if not c:
-            continue
-        full = c if c.lower().endswith("county") else f"{c} County"
-        for valid in VALID_COUNTIES:
-            if valid.lower() == full.lower():
-                normalized.append(valid)
-    return normalized or None
-
-
-# ---------------------------------------------------------------------------
-# ADK Tool Bindings Delegating Directly to `agent/tools/*` and `agent/agent.py`
-# ---------------------------------------------------------------------------
-def explain_tract_barriers(
-    county_name: str = "",
-    census_tract_geoid: str = "",
-    limit: int = 10,
-) -> dict[str, Any]:
-    """Runs live `ML.EXPLAIN_PREDICT` via `agent.tools.ml_explain.query_ml_explain_predict`
-    against `ms_a4i_telehealth.checkup_gap_model` to return predicted checkup gaps and top 3
-    structural barrier attributions per Mississippi census tract.
-    Valid counties: Leflore, Coahoma, Bolivar, Washington, Sunflower, Hinds.
-    """
-    counties = _normalize_counties([county_name]) if county_name.strip() else None
-    rows = query_ml_explain_predict(
-        project_id=PROJECT_ID,
-        dataset_id=DATASET_ID,
-        top_k=3,
-        county_filter=counties,
-    )
-    if census_tract_geoid.strip():
-        rows = [r for r in rows if str(r.get("census_tract_geoid")) == census_tract_geoid.strip()]
-    cleaned = [{k: engine._clean_val(v) for k, v in r.items()} for r in rows[: max(1, limit)]]
-    return {
-        "dataset": DATASET_ID,
-        "returned_tracts": len(cleaned),
-        "tracts": cleaned,
-    }
-
-
-def get_closure_impact_tracts(radius_km: float = 25.0) -> dict[str, Any]:
-    """Identifies Mississippi census tracts within `radius_km` (default 25 km) of the 18
-    documented 10-year facility closures via `agent.tools.ml_explain.check_closure_proximity`.
-    """
-    closure_map = check_closure_proximity(
-        project_id=PROJECT_ID,
-        dataset_id=DATASET_ID,
-        radius_km=float(radius_km),
-    )
-    geoids = sorted(closure_map.keys())
-    return {
-        "radius_km": radius_km,
-        "impacted_tract_count": len(geoids),
-        "impacted_tract_geoids": geoids,
-    }
-
-
-def recommend_tract_intervention(census_tract_geoid: str) -> dict[str, Any]:
-    """Matches a single census tract to its recommended intervention tier and unit cost using
-    `agent.tools.ml_explain` + `agent.tools.triage_rules.match_tract_intervention`.
-    """
-    rows = query_ml_explain_predict(project_id=PROJECT_ID, dataset_id=DATASET_ID, top_k=3)
-    target = next((r for r in rows if str(r.get("census_tract_geoid")) == census_tract_geoid.strip()), None)
-    if not target:
-        return {"error": f"Tract {census_tract_geoid} not found in {DATASET_ID}"}
-    closure_map = check_closure_proximity(project_id=PROJECT_ID, dataset_id=DATASET_ID, radius_km=25.0)
-    decision = match_tract_intervention(
-        predicted_gap=float(target.get("predicted_gap_pct_pts") or 0.0),
-        top_barriers=[
-            target.get("top_barrier_1"),
-            target.get("top_barrier_2"),
-            target.get("top_barrier_3"),
-        ],
-        unserved_bsl_share=float(target.get("unserved_bsl_share") or 0.0),
-        cellular_only_share=float(target.get("cellular_only_share") or 0.0),
-        no_device_share=float(target.get("no_device_share") or 0.0),
-        no_vehicle_share=float(target.get("no_vehicle_share") or 0.0),
-        nearest_fqhc_km=float(target.get("nearest_safety_net_km") or 999.0),
-        closure_within_25km=bool(closure_map.get(census_tract_geoid.strip(), False)),
-    )
-    return {
-        "census_tract_geoid": census_tract_geoid.strip(),
-        "county_name": target.get("county_name"),
-        "predicted_gap_pct_pts": engine._clean_val(target.get("predicted_gap_pct_pts")),
-        "top_barriers": [
-            target.get("top_barrier_1"),
-            target.get("top_barrier_2"),
-            target.get("top_barrier_3"),
-        ],
-        "closure_within_25km": bool(closure_map.get(census_tract_geoid.strip(), False)),
-        "decision": decision,
-    }
-
-
-def run_equity_audit(census_tract_geoids: list[str]) -> dict[str, Any]:
-    """Runs the post-output demographic Equity Audit via
-    `agent.tools.equity_audit.run_post_output_equity_audit` comparing prioritized tracts
-    against the Mississippi state baseline.
-    """
-    return run_post_output_equity_audit(
-        project_id=PROJECT_ID,
-        dataset_id=DATASET_ID,
-        selected_tract_ids=list(census_tract_geoids),
-    )
-
-
-def allocate_grant_budget(
-    budget_limit: float = 1_800_000.0,
-    counties_csv: str = "",
-) -> dict[str, Any]:
-    """Executes `agent.agent.handle_planning_request` end-to-end (`ML.EXPLAIN_PREDICT` +
-    25 km closure check + `match_tract_intervention` + `run_post_output_equity_audit`)
-    under `budget_limit` USD (default $1,800,000).
-    Leave `counties_csv` empty for all studied MS tracts, or pass any subset of:
-    Leflore, Coahoma, Bolivar, Washington, Sunflower, Hinds.
-    """
-    counties = _normalize_counties(counties_csv.split(",")) if counties_csv.strip() else None
-    res = handle_planning_request(
-        budget_limit=float(budget_limit),
-        county_filter=counties,
-    )
-    return {
-        "status": res["status"],
-        "budget_limit": res["budget_limit"],
-        "total_allocated": res["total_allocated"],
-        "remaining_budget": res["remaining_budget"],
-        "total_tracts_evaluated": res["total_tracts_evaluated"],
-        "funded_tract_count": res["funded_tract_count"],
-        "unfunded_tract_count": res["unfunded_tract_count"],
-        "allocated_tracts": res["allocated_tracts"][:20],
-        "equity_audit": res["equity_audit"],
-    }
-
-
-bigquery_mcp = McpToolset(
-    connection_params=StreamableHTTPConnectionParams(
-        url="https://bigquery.googleapis.com/mcp",
-    ),
-    header_provider=_bigquery_mcp_header_provider,
-    tool_name_prefix="bq_mcp_",
-    tool_list_cache_ttl_seconds=300.0,
-)
-
-root_agent = LlmAgent(
-    name="ms_telehealth_equity_agent",
-    model=ADK_MODEL,
-    instruction=SYSTEM_PROMPT,
-    tools=[
-        explain_tract_barriers,
-        get_closure_impact_tracts,
-        recommend_tract_intervention,
-        run_equity_audit,
-        allocate_grant_budget,
-        bigquery_mcp,
-    ],
-)
 
 app = FastAPI(
     title="MS Delta Post-Closure Telehealth & Broadband Equity Assistant",
