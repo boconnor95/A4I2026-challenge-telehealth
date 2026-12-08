@@ -3,10 +3,20 @@ bq_client.py - BigQuery Client Connector
 Agents for Impact 2026: Digital Connectivity & Telehealth Access Equity
 """
 
+from __future__ import annotations
 import os
 from typing import Optional
-from google.cloud import bigquery
-from agent.config import GOOGLE_CLOUD_PROJECT
+try:
+    from google.cloud import bigquery
+except ImportError:
+    bigquery = None
+try:
+    from agent.config import GOOGLE_CLOUD_PROJECT
+except ImportError:
+    try:
+        from ..config import GOOGLE_CLOUD_PROJECT
+    except ImportError:
+        from config import GOOGLE_CLOUD_PROJECT
 
 def get_bq_client(project_id: Optional[str] = None) -> bigquery.Client:
     """

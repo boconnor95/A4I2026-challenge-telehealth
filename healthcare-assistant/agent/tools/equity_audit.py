@@ -6,10 +6,22 @@ Audits the demographic distribution of prioritized tracts against the state base
 to evaluate equity of resource distribution without demographic features in model training.
 """
 
+from __future__ import annotations
 from typing import List, Dict, Any, Optional
-from google.cloud import bigquery
-from agent.tools.bq_client import get_bq_client
-from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+try:
+    from google.cloud import bigquery
+except ImportError:
+    bigquery = None
+try:
+    from agent.tools.bq_client import get_bq_client
+    from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+except ImportError:
+    try:
+        from .bq_client import get_bq_client
+        from ..config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+    except ImportError:
+        from bq_client import get_bq_client
+        from config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
 
 def run_post_output_equity_audit(
     project_id: Optional[str] = None,

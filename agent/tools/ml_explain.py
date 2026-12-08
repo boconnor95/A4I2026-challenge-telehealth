@@ -8,10 +8,22 @@ Executes ML.EXPLAIN_PREDICT against checkup_gap_model to obtain:
 - Structural features driving access disparity
 """
 
+from __future__ import annotations
 from typing import Dict, Any, List, Optional
-import pandas as pd
-from agent.tools.bq_client import get_bq_client
-from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
+try:
+    from agent.tools.bq_client import get_bq_client
+    from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+except ImportError:
+    try:
+        from .bq_client import get_bq_client
+        from ..config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
+    except ImportError:
+        from bq_client import get_bq_client
+        from config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET
 
 def query_ml_explain_predict(
     project_id: Optional[str] = None,
