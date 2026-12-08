@@ -37,9 +37,25 @@ gcloud config set project qwiklabs-gcp-00-bf8ffd42eeb5
 gcloud auth application-default login
 ```
 
-Set required environment variables:
+Set required environment variables (choose Option A or B):
+
+#### Option A: Vertex AI (Recommended for Cloud Shell & GCP — No API Key needed)
+In Google Cloud Shell, use your existing GCP Application Default Credentials:
 
 ```bash
+export GOOGLE_GENAI_USE_VERTEXAI=TRUE
+export GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-00-bf8ffd42eeb5
+export GOOGLE_CLOUD_LOCATION=us-central1
+export BIGQUERY_DATASET=ms_a4i_telehealth
+export MODEL_NAME=gemini-2.5-flash
+```
+
+#### Option B: Google AI Studio API Key
+If you prefer using a direct Gemini API key from [Google AI Studio](https://aistudio.google.com/):
+
+```bash
+export GOOGLE_GENAI_USE_VERTEXAI=FALSE
+export GEMINI_API_KEY="your-gemini-api-key-here"
 export GOOGLE_CLOUD_PROJECT=qwiklabs-gcp-00-bf8ffd42eeb5
 export BIGQUERY_DATASET=ms_a4i_telehealth
 export MODEL_NAME=gemini-2.5-flash
@@ -69,6 +85,8 @@ To launch the interactive **ADK Web UI** for testing and developing the agent in
 
 #### Local Development:
 ```bash
+# Run from healthcare-assistant directory (which contains the agent/ package)
+cd healthcare-assistant
 adk web . --port 8000
 ```
 
@@ -76,15 +94,40 @@ adk web . --port 8000
 When running inside **Google Cloud Shell** with **Web Preview**, ADK Web enforces an origin check that returns `403 Forbidden` on static chunk requests (`/dev-ui/chunk-*.js`). To bypass this and allow Web Preview proxying, pass `--allow_origins="*"` and bind to `0.0.0.0`:
 
 ```bash
+# Navigate to healthcare-assistant (parent of agent/):
+cd healthcare-assistant
+
+# Launch ADK Web server
 adk web . --allow_origins="*" --host 0.0.0.0 --port 8000
 ```
 *(Or with `uv`: `uv run adk web . --allow_origins="*" --host 0.0.0.0 --port 8000`)*
 
-Then open **Cloud Shell Web Preview** on port `8000`.
+Then open **Cloud Shell Web Preview** on port `8000`. Select `agent` from the top-left dropdown, and start chatting!
 
 ---
 
-### Step 4: Run the FastAPI Service Locally
+### Step 4: Example Chat Prompts for ADK Web
+
+Try these prompts in the ADK Web chat interface:
+
+1. **End-to-End Budget Allocation ($1M Cap):**
+   > *"We have a $1,000,000 grant budget for the Mississippi Delta. Run the full planning workflow across closure-impacted tracts, assign interventions by barrier profile, and give me a funded allocation table and demographic equity audit."*
+
+2. **Explain Barriers for Specific Counties:**
+   > *"Explain the top barrier drivers and predicted checkup gaps for census tracts in Coahoma and Sunflower counties using ML.EXPLAIN_PREDICT."*
+
+3. **Identify Double-Jeopardy Physical Outreach Tracts:**
+   > *"Which census tracts in the Delta have high vehicle poverty and broadband dead zones following hospital closures, where telehealth would fail and a Mobile Clinic Health Van is required?"*
+
+4. **Post-Hoc Demographic Equity Audit:**
+   > *"Run an equity audit on the prioritized tracts. How does their Black population share, poverty rate, and lack of vehicle access compare against the Mississippi state baseline?"*
+
+5. **Device Enablement vs. Infrastructure Subsidies:**
+   > *"Compare tracts where cellular reception exists but device ownership is low (Tier 2 Tablet Lending Kit) versus tracts requiring Tier 4 Wireline Broadband Last-Mile Subsidies."*
+
+---
+
+### Step 5: Run the FastAPI Service Locally
 
 To run the REST API service locally:
 
@@ -103,7 +146,7 @@ Test the endpoints:
 
 ---
 
-### Step 5: Deploy to Google Cloud Run
+### Step 6: Deploy to Google Cloud Run
 
 Deploy the containerized service directly to Cloud Run:
 

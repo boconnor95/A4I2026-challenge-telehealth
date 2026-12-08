@@ -21,6 +21,10 @@ credentials.json
 .env
 .env.*
 !.env.example
+!.env
+!agent/.env
+!healthcare-assistant/.env
+!healthcare-assistant/agent/.env
 
 # OS
 .DS_Store

@@ -8,9 +8,19 @@ from typing import List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, PORT
-from agent.agent import handle_planning_request, SYSTEM_PROMPT
-from agent.tools.ml_explain import query_ml_explain_predict
+try:
+    from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, PORT
+    from agent.agent import handle_planning_request, SYSTEM_PROMPT
+    from agent.tools.ml_explain import query_ml_explain_predict
+except ImportError:
+    try:
+        from .config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, PORT
+        from .agent import handle_planning_request, SYSTEM_PROMPT
+        from .tools.ml_explain import query_ml_explain_predict
+    except ImportError:
+        from config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, PORT
+        from agent import handle_planning_request, SYSTEM_PROMPT
+        from tools.ml_explain import query_ml_explain_predict
 
 app = FastAPI(
     title="Mississippi Telehealth Access Equity Planning Assistant",
