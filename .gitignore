@@ -1,3 +1,8 @@
+venv/
+toolbox
+.env
+.adk/
+__pycache__/
 # Python
 __pycache__/
 *.py[cod]
