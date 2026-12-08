@@ -78,10 +78,20 @@ function setupTabs() {
 function initMap() {
   if (!window.L) return;
   state.map = L.map("delta-map", { preferCanvas: true }).setView([33.58, -90.62], 8);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    attribution: "&copy; CARTO &middot; US Census",
-    maxZoom: 16,
-  }).addTo(state.map);
+  L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: "Tiles &copy; Esri &middot; US Census",
+      maxZoom: 16,
+    }
+  ).addTo(state.map);
+  L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 16,
+      pane: "overlayPane",
+    }
+  ).addTo(state.map);
 
   state.ringLayer = L.layerGroup().addTo(state.map);
   state.geoLayer = L.layerGroup().addTo(state.map);
