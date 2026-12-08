@@ -4,10 +4,13 @@ while delegating all ADK agent reasoning and tools to `agent.agent.root_agent`.
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
 import uuid
+
+logger = logging.getLogger("a4i_telehealth_app")
 
 _LOCAL_ADC = Path("/Users/boconnor/opt/anaconda3/envs/gcp-hackathon/gcloud/application_default_credentials.json")
 if not os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") and _LOCAL_ADC.is_file():
@@ -196,26 +199,45 @@ async def chat_with_agent(req: ChatRequest) -> dict[str, Any]:
     tool_calls: list[dict[str, Any]] = []
     final_chunks: list[str] = []
 
-    async for event in adk_runner.run_async(user_id=user_id, session_id=sid, new_message=content):
-        if event.content and event.content.parts:
-            for part in event.content.parts:
-                if getattr(part, "function_call", None):
-                    fc = part.function_call
-                    tool_calls.append({
-                        "tool": fc.name,
-                        "args": dict(fc.args) if fc.args else {},
-                    })
-        if event.is_final_response() and event.content and event.content.parts:
-            for part in event.content.parts:
-                if getattr(part, "text", None):
-                    final_chunks.append(part.text)
+    try:
+        async for event in adk_runner.run_async(user_id=user_id, session_id=sid, new_message=content):
+            if event.content and event.content.parts:
+                for part in event.content.parts:
+                    if getattr(part, "function_call", None):
+                        fc = part.function_call
+                        tool_calls.append({
+                            "tool": fc.name,
+                            "args": dict(fc.args) if fc.args else {},
+                        })
+            if event.is_final_response() and event.content and event.content.parts:
+                for part in event.content.parts:
+                    if getattr(part, "text", None):
+                        final_chunks.append(part.text)
 
-    reply = "\n".join(final_chunks).strip() or "Completed tool analysis — ask a follow-up for details."
-    return {
-        "session_id": sid,
-        "reply": reply,
-        "tool_calls": tool_calls,
-    }
+        reply = "\n".join(final_chunks).strip() or "Completed tool analysis — ask a follow-up for details."
+        return {
+            "session_id": sid,
+            "reply": reply,
+            "tool_calls": tool_calls,
+        }
+    except Exception as exc:
+        logger.exception("Error during ADK agent execution for session %s: %s", sid, exc)
+        reply = (
+            "\n".join(final_chunks).strip()
+            if final_chunks
+            else (
+                f"The ADK Planner encountered a temporary issue while running BigQuery tools ({exc}). "
+                "You can inspect per-tract barrier attributions directly in the interactive map on the left, "
+                "or try clicking one of the pre-set prompt chips below."
+            )
+        )
+        return {
+            "session_id": sid,
+            "reply": reply,
+            "tool_calls": tool_calls,
+            "status": "partial_error",
+            "error": str(exc),
+        }
 
 
 if STATIC_DIR.is_dir():
