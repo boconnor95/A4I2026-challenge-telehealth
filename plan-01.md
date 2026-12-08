@@ -184,49 +184,43 @@ Execute the following DDL in BigQuery.
 > 3. **Zero Algorithmic Bias:** Exclude `audit_*` demographic columns from model training.
 
 ```sql
-CREATE OR REPLACE VIEW `a4i_telehealth.v_tract_training_features` AS
+CREATE OR REPLACE VIEW `ms_a4i_telehealth.v_tract_training_features` AS
+WITH clinic_dist AS (
+  SELECT
+    a.census_tract_geoid,
+    ROUND(MIN(ST_DISTANCE(ST_CENTROID(a.tract_geom), f.facility_geom)) / 1000.0, 2)
+      AS nearest_active_clinic_km,
+    ROUND(MIN(IF(f.is_statutory_safety_net_clinic,
+                 ST_DISTANCE(ST_CENTROID(a.tract_geom), f.facility_geom), NULL)) / 1000.0, 2)
+      AS nearest_safety_net_km
+  FROM `ms_a4i_telehealth.acs_income_and_device_ownership` AS a
+  INNER JOIN `ms_a4i_telehealth.active_health_facilities_registry` AS f
+    ON a.state_code = f.state_code
+  GROUP BY 1
+)
 SELECT
-  -- Primary Key & Identifiers (Treated as non-feature identifiers)
-  cdc.census_tract_geoid,
-  cdc.county_fips,
-  cdc.county_name,
-  
-  -- Target Variable (Label): Percentage points checkup rate is below state mean (>0 means worse)
-  cdc.checkup_gap_pct_pts,
-  
-  -- Structural Healthcare & Chronic Disease Features
-  cdc.uninsured_rate_pct,
-  cdc.diabetes_prevalence_pct,
-  cdc.hypertension_prevalence_pct,
-  cdc.disability_prevalence_pct,
-  
-  -- Connectivity & Device Poverty Features (Census ACS)
-  acs.no_internet_subscription_share,
-  acs.cellular_only_subscription_share,
-  acs.no_computing_device_share,
-  acs.smartphone_only_device_share,
-  acs.no_vehicle_share,
-  acs.poverty_rate,
-  acs.median_household_income,
-  
-  -- Modeled Broadband Infrastructure Features (FCC BDC)
-  fcc.total_bsl_count,
-  fcc.unserved_bsl_under_25_3_share AS unserved_bsl_share,
-  fcc.underserved_bsl_under_100_20_share AS underserved_bsl_share,
-  fcc.gigabit_available_bsl_share,
-  fcc.rural_urban_context
-
-FROM `a4i_telehealth.cdc_tract_health_utilization` cdc
-JOIN `a4i_telehealth.acs_income_and_device_ownership` acs
-  ON cdc.census_tract_geoid = acs.census_tract_geoid
-JOIN `a4i_telehealth.fcc_broadband_coverage_by_tract` fcc
-  ON cdc.census_tract_geoid = fcc.census_tract_geoid;
+  u.census_tract_geoid,
+  u.state_code,
+  b.rural_urban_context,
+  u.checkup_gap_pct_pts,
+  ROUND(SAFE_DIVIDE(b.unserved_bsl_under_25_3_count, b.total_bsl_locations), 4) AS unserved_bsl_share,
+  ROUND(SAFE_DIVIDE(a.hh_no_internet_access_count, a.total_households), 4) AS no_internet_share,
+  ROUND(SAFE_DIVIDE(a.hh_cellular_data_only_count, a.total_households), 4) AS cellular_only_share,
+  ROUND(SAFE_DIVIDE(a.hh_no_computing_device_count, a.total_households), 4) AS no_device_share,
+  ROUND(SAFE_DIVIDE(a.hh_no_vehicle_count, a.total_households), 4) AS no_vehicle_share,
+  a.poverty_rate,
+  u.uninsured_adults_pct,
+  d.nearest_safety_net_km
+FROM `ms_a4i_telehealth.cdc_tract_health_utilization` AS u
+INNER JOIN `ms_a4i_telehealth.acs_income_and_device_ownership` AS a USING (census_tract_geoid)
+INNER JOIN `ms_a4i_telehealth.fcc_broadband_coverage_by_tract` AS b USING (census_tract_geoid)
+INNER JOIN clinic_dist AS d USING (census_tract_geoid);
 ```
 
 #### 2.2 Train Explainable BigQuery ML Model
 Train a linear regression model with global explainability enabled:
 ```sql
-CREATE OR REPLACE MODEL `a4i_telehealth.checkup_gap_model`
+CREATE OR REPLACE MODEL `ms_a4i_telehealth.checkup_gap_model`
 OPTIONS(
   model_type = 'linear_reg',
   input_label_cols = ['checkup_gap_pct_pts'],
@@ -234,7 +228,7 @@ OPTIONS(
   data_split_method = 'AUTO_SPLIT'
 ) AS
 SELECT * EXCEPT(census_tract_geoid, county_fips, county_name)
-FROM `a4i_telehealth.v_tract_training_features`;
+FROM `ms_a4i_telehealth.v_tract_training_features`;
 ```
 
 #### 2.3 Evaluate Model Fit & Residuals
@@ -245,7 +239,7 @@ SELECT
   mean_squared_error,
   r2_score,
   explained_variance
-FROM ML.EVALUATE(MODEL `a4i_telehealth.checkup_gap_model`);
+FROM ML.EVALUATE(MODEL `ms_a4i_telehealth.checkup_gap_model`);
 ```
 *Note: Because CDC PLACES is 100% empirical surveillance data, an $R^2$ between 0.35 and 0.65 is expected and scientifically defensible. An $R^2 = 1.0$ indicates target leakage.*
 
@@ -263,8 +257,8 @@ SELECT
   top_feature_attributions[OFFSET(2)].feature AS top_barrier_3,
   top_feature_attributions[OFFSET(2)].attribution AS barrier_3_weight
 FROM ML.EXPLAIN_PREDICT(
-  MODEL `a4i_telehealth.checkup_gap_model`,
-  (SELECT * FROM `a4i_telehealth.v_tract_training_features`),
+  MODEL `ms_a4i_telehealth.checkup_gap_model`,
+  (SELECT * FROM `ms_a4i_telehealth.v_tract_training_features`),
   STRUCT(3 AS top_k_features)
 )
 ORDER BY predicted_checkup_gap_pct_pts DESC
@@ -278,7 +272,7 @@ LIMIT 5;
 #### 3.1 Calculate Tract Impact Radius from 18 Delta Closures
 Identify all census tracts within **25 kilometers** of closed facilities:
 ```sql
-CREATE OR REPLACE TABLE `a4i_telehealth.tract_closure_proximity` AS
+CREATE OR REPLACE TABLE `ms_a4i_telehealth.tract_closure_proximity` AS
 SELECT
   t.census_tract_geoid,
   t.county_name,
@@ -286,19 +280,19 @@ SELECT
   c.closure_year,
   c.facility_type AS closed_facility_type,
   ROUND(ST_DISTANCE(t.tract_geom, c.closure_geom) / 1000.0, 2) AS distance_to_closure_km
-FROM `a4i_telehealth.acs_income_and_device_ownership` t
-CROSS JOIN `a4i_telehealth.historical_facility_closures_10yr` c
+FROM `ms_a4i_telehealth.acs_income_and_device_ownership` t
+CROSS JOIN `ms_a4i_telehealth.historical_facility_closures_10yr` c
 WHERE ST_DISTANCE(t.tract_geom, c.closure_geom) <= 25000;
 ```
 
 #### 3.2 Compute Nearest Active Safety-Net Clinic (FQHC)
 ```sql
-CREATE OR REPLACE TABLE `a4i_telehealth.tract_active_safetynet_proximity` AS
+CREATE OR REPLACE TABLE `ms_a4i_telehealth.tract_active_safetynet_proximity` AS
 SELECT
   t.census_tract_geoid,
   MIN(ROUND(ST_DISTANCE(t.tract_geom, f.facility_geom) / 1000.0, 2)) AS nearest_safety_net_km
-FROM `a4i_telehealth.acs_income_and_device_ownership` t
-CROSS JOIN `a4i_telehealth.active_health_facilities_registry` f
+FROM `ms_a4i_telehealth.acs_income_and_device_ownership` t
+CROSS JOIN `ms_a4i_telehealth.active_health_facilities_registry` f
 WHERE f.is_statutory_safety_net_clinic = TRUE
 GROUP BY t.census_tract_geoid;
 ```
@@ -547,8 +541,8 @@ SELECT
   no_device_share,
   no_vehicle_share
 FROM ML.EXPLAIN_PREDICT(
-  MODEL `a4i_telehealth.checkup_gap_model`,
-  (SELECT * FROM `a4i_telehealth.v_tract_training_features`),
+  MODEL `ms_a4i_telehealth.checkup_gap_model`,
+  (SELECT * FROM `ms_a4i_telehealth.v_tract_training_features`),
   STRUCT(3 AS top_k_features)
 )
 ORDER BY predicted_checkup_gap_pct_pts DESC;
