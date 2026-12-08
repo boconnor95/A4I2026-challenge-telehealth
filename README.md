@@ -45,6 +45,10 @@ All data, feature engineering, spatial proximity calculations, ML training, and 
 qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth
 ```
 
+- **Full Column-by-Column Data Dictionary (types, units/scales, provenance, guardrails):** [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md)
+- **Agent Context Reference:** [`AGENTS.md`](AGENTS.md)
+- **Apply Native BigQuery Column Descriptions:** [`sql/02_apply_column_descriptions.sql`](sql/02_apply_column_descriptions.sql)
+
 ### 3.1 Tables (6 Total)
 
 | Table Name | Rows | Cols | Grain | Provenance | Purpose & Key Columns Available |
