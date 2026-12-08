@@ -1,123 +1,77 @@
 """
-triage_rules.py - Intervention Matching Engine
+triage_rules.py - Rule-Based Intervention Matcher
 Agents for Impact 2026: Digital Connectivity & Telehealth Access Equity
 
-Translates BigQuery ML.EXPLAIN_PREDICT feature attributions, empirical CDC checkup gaps,
-and spatial facility closure proximities into defensible resource allocations:
-1. Wireline broadband subsidies
-2. Cellular-enabled tablet lending kits
-3. Community telehealth kiosks (libraries / FQHCs)
-4. Mobile clinic health vans
-5. Community health worker navigation
+Translates structural barriers, ML attributions, and spatial context into
+defensible resource allocations:
+- Tier 1: Physical Care Outreach (Weekly Mobile Clinic Health Van)
+- Tier 2: Device Enablement (Cellular-Enabled Tablet Lending Kit)
+- Tier 3: Anchor Site (Community Telehealth Kiosk)
+- Tier 4: Infrastructure (Wireline Broadband Last-Mile Subsidy)
+- Tier 5: Preventive Navigation (Community Health Worker Navigation)
 """
 
 from typing import Dict, Any, List
 
-# Standardized Unit Costs
-INTERVENTION_COSTS = {
-    "Mobile Clinic Health Van": 75000,
-    "Cellular-Enabled Tablet Lending Kit": 1200,
-    "Community Telehealth Kiosk": 15000,
-    "Wireline Broadband Last-Mile Subsidy": 120000,
-    "Community Health Worker Navigation": 5000,
-}
-
 def match_tract_intervention(
-    census_tract_geoid: str,
-    predicted_gap_pts: float,
-    top_barriers: List[str],
+    predicted_gap: float,
+    top_barriers: list,
     unserved_bsl_share: float,
     cellular_only_share: float,
     no_device_share: float,
     no_vehicle_share: float,
-    nearest_safety_net_km: float,
-    has_closure_within_25km: bool = True,
-    rural_urban_context: str = "Rural"
+    nearest_fqhc_km: float,
+    closure_within_25km: bool = True
 ) -> Dict[str, Any]:
     """
-    Deterministic rule engine matching tract feature attributions and constraints to interventions.
+    Rule-based deterministic matching engine translating feature attributions
+    and spatial variables into defensible intervention tiers.
     """
-    primary_barrier = top_barriers[0] if top_barriers else ""
-    secondary_barrier = top_barriers[1] if len(top_barriers) > 1 else ""
+    # Rule 1: Physical Care Outreach (Mobile Clinic Van)
+    # High chronic disease / transit poverty + broadband dead zone + hospital closed
+    if closure_within_25km and no_vehicle_share > 0.18 and unserved_bsl_share > 0.20:
+        return {
+            "tier": "Tier 1: Physical Outreach",
+            "intervention": "Weekly Mobile Clinic Health Van",
+            "unit_cost": 75000,
+            "justification": "Tract suffers dual digital and physical isolation following hospital closure; virtual care is non-viable due to zero broadband and high transit poverty."
+        }
 
-    # Rule 1: Double-Jeopardy Offline Desert (Mobile Clinic Health Van)
-    # Hospital closed within 25km + severe vehicle poverty + broadband dead zone
-    # In this condition, telehealth is non-viable; physical care must be deployed.
-    if (
-        has_closure_within_25km and 
-        (no_vehicle_share > 0.15 or "no_vehicle_share" in (primary_barrier, secondary_barrier)) and
-        (unserved_bsl_share > 0.20 or "unserved_bsl_share" in (primary_barrier, secondary_barrier))
-    ):
-        intervention = "Mobile Clinic Health Van"
-        tier = "Tier 1: Physical Care Outreach"
-        unit_cost = INTERVENTION_COSTS[intervention]
-        justification = (
-            f"Double-jeopardy offline desert: Tract is within 25 km of a closed facility, "
-            f"{no_vehicle_share*100:.1f}% lack vehicles, and {unserved_bsl_share*100:.1f}% lack wireline broadband. "
-            f"Video telehealth is physically and technically non-viable; mobile clinic van provides essential care."
-        )
+    # Rule 2: Device Lending Kit (Cellular Tablet)
+    # Cellular network is present, but households lack computing devices
+    elif cellular_only_share > 0.25 and no_device_share > 0.15 and unserved_bsl_share <= 0.20:
+        return {
+            "tier": "Tier 2: Device Enablement",
+            "intervention": "Cellular-Enabled Tablet Lending Kit",
+            "unit_cost": 1200,
+            "justification": "Cellular reception exists; the primary barrier is hardware affordability. Tablets enable immediate telehealth video visits."
+        }
 
-    # Rule 2: Hardware Poverty in Cellular Footprint (Cellular Tablet Lending Kit)
-    # Cellular data exists, but households lack computing screens.
-    elif (
-        (no_device_share > 0.12 or "no_device_share" in (primary_barrier, secondary_barrier)) and
-        cellular_only_share > 0.18 and
-        unserved_bsl_share <= 0.25
-    ):
-        intervention = "Cellular-Enabled Tablet Lending Kit"
-        tier = "Tier 2: Device Enablement"
-        unit_cost = INTERVENTION_COSTS[intervention]
-        justification = (
-            f"Device poverty in cellular footprint: Cellular signal is present ({cellular_only_share*100:.1f}% cellular), "
-            f"but {no_device_share*100:.1f}% lack computing screens. Providing cellular-enabled tablets enables immediate telehealth visits."
-        )
+    # Rule 3: Community Telehealth Kiosk
+    # Active anchor institution (FQHC clinic or public library) within accessible range
+    elif nearest_fqhc_km <= 8.0 and no_device_share > 0.12:
+        return {
+            "tier": "Tier 3: Anchor Site",
+            "intervention": "Community Telehealth Kiosk (Library/FQHC)",
+            "unit_cost": 15000,
+            "justification": "Residents lack private home devices but live within accessible distance of an active statutory safety-net anchor institution."
+        }
 
-    # Rule 3: Anchor Institution Vicinity (Community Telehealth Kiosk)
-    # Accessible statutory safety-net clinic (FQHC) or county library nearby, but home digital barriers exist.
-    elif (
-        nearest_safety_net_km is not None and 
-        nearest_safety_net_km <= 10.0 and 
-        (no_device_share > 0.10 or unserved_bsl_share > 0.15)
-    ):
-        intervention = "Community Telehealth Kiosk"
-        tier = "Tier 3: Anchor Institution"
-        unit_cost = INTERVENTION_COSTS[intervention]
-        justification = (
-            f"Anchor proximity: Tract is {nearest_safety_net_km:.1f} km from an active safety-net clinic. "
-            f"Installing a private telehealth kiosk at the clinic or local library resolves home connectivity barriers."
-        )
+    # Rule 4: Capital Infrastructure Subsidy (Wireline Fiber)
+    # High unserved broadband serviceable locations
+    elif unserved_bsl_share > 0.25:
+        return {
+            "tier": "Tier 4: Infrastructure",
+            "intervention": "Wireline Broadband Last-Mile Subsidy",
+            "unit_cost": 120000,
+            "justification": "Broadband serviceable locations completely lack wireline infrastructure; long-term digital equity requires fiber buildout."
+        }
 
-    # Rule 4: Capital Broadband Infrastructure Deficit (Wireline Subsidies)
-    # High unserved broadband serviceable locations (<25/3 Mbps).
-    elif (
-        unserved_bsl_share > 0.20 or 
-        "unserved_bsl_share" in (primary_barrier, secondary_barrier)
-    ):
-        intervention = "Wireline Broadband Last-Mile Subsidy"
-        tier = "Tier 4: Capital Infrastructure"
-        unit_cost = INTERVENTION_COSTS[intervention]
-        justification = (
-            f"Severe broadband infrastructure gap: {unserved_bsl_share*100:.1f}% of BSL locations lack 25/3 Mbps wireline. "
-            f"Requires capital grant subsidy to support last-mile fiber buildout."
-        )
-
-    # Rule 5: Navigation & Preventive Engagement (Community Health Worker)
+    # Fallback Default: Preventive Navigation
     else:
-        intervention = "Community Health Worker Navigation"
-        tier = "Tier 5: Health Navigation"
-        unit_cost = INTERVENTION_COSTS[intervention]
-        justification = (
-            f"Connectivity and infrastructure are moderate; primary checkup shortfall is driven by healthcare navigation "
-            f"and appointment scheduling barriers."
-        )
-
-    return {
-        "census_tract_geoid": census_tract_geoid,
-        "predicted_gap_pts": predicted_gap_pts,
-        "tier": tier,
-        "intervention": intervention,
-        "unit_cost": unit_cost,
-        "primary_barrier": primary_barrier,
-        "secondary_barrier": secondary_barrier,
-        "justification": justification
-    }
+        return {
+            "tier": "Tier 5: Preventive Navigation",
+            "intervention": "Community Health Worker Navigation",
+            "unit_cost": 5000,
+            "justification": "Baseline connectivity is moderate; primary barrier is preventive care scheduling and digital health literacy."
+        }

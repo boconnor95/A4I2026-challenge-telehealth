@@ -1,2 +1,0 @@
-google-adk[toolbox]
-google-cloud-bigquery

@@ -1,31 +1,26 @@
 """
-agent.py - Google ADK / Gemini Telehealth Equity Planning Agent
+agent.py - Main ADK Agent and Gemini Orchestrator
 Agents for Impact 2026: Digital Connectivity & Telehealth Access Equity
 """
 
-import json
+import os
 from typing import Dict, Any, List, Optional
 from agent.config import GOOGLE_CLOUD_PROJECT, BIGQUERY_DATASET, MODEL_NAME
-from agent.tools.bq_tools import (
-    get_closure_impacted_tracts,
-    explain_and_triage_tracts
-)
+from agent.tools.ml_explain import query_ml_explain_predict, check_closure_proximity
+from agent.tools.triage_rules import match_tract_intervention
 from agent.tools.equity_audit import run_post_output_equity_audit
 
-SYSTEM_PROMPT = """You are the Mississippi Rural Health & Digital Equity Planning Assistant.
-Your objective is to advise state broadband directors and rural health planners on allocating fixed grant budgets
-across Mississippi Delta census tracts impacted by 18 hospital and safety-net clinic closures.
+SYSTEM_PROMPT = """
+You are the Mississippi Rural Health & Digital Equity Planning Assistant.
+Your objective is to advise state broadband and health planners on allocating fixed grant budgets 
+across Mississippi Delta census tracts impacted by 18 hospital/clinic closures.
 
-CORE OPERATIONAL PRINCIPLES:
-1. Explainability Before Allocation: Use BigQuery ML.EXPLAIN_PREDICT feature attributions to justify every recommendation.
-2. The Double-Jeopardy Insight: In rural tracts near closed hospitals where households lack vehicles AND wireline broadband, video telehealth alone FAILS. You must deploy physical care (Mobile Clinic Health Vans).
-3. Precision Intervention Matching:
-   - Cellular Tablet Lending Kits: For tracts with LTE signal but computing hardware poverty.
-   - Community Telehealth Kiosks: For tracts with active safety-net clinics (FQHCs) or libraries nearby.
-   - Wireline Last-Mile Subsidies: For tracts with severe broadband serviceable location (BSL) deficits (<25/3 Mbps).
-   - Mobile Clinic Health Vans: For isolated tracts in broadband dead zones with closed hospitals and high vehicle poverty.
-4. Demographic Equity Guardrail: Always run and report the post-output Equity Audit comparing prioritized tracts against the Mississippi state baseline across poverty, vehicle access, and racial demographics. Never train the predictive model on demographics.
-5. Board-Ready Artifacts: Provide structured, tabular allocation plans including census tract GEOID, county, predicted checkup gap, top structural barrier, matched intervention tier, unit cost, and equity disparity ratios.
+You have access to tools that query BigQuery ML explainability models and demographic audits.
+When recommending interventions:
+1. Always state predicted checkup gaps and top 3 feature drivers from ML.EXPLAIN_PREDICT.
+2. Differentiate clearly between tracts where telehealth works (LTE present + tablet needed) vs. where it fails (dead zones + mobile van needed).
+3. Always include post-output Equity Audit findings comparing prioritized tracts against the Mississippi state baseline.
+4. Output professional, board-ready allocation tables with associated unit costs.
 """
 
 def handle_planning_request(
@@ -36,30 +31,100 @@ def handle_planning_request(
     """
     Executes the end-to-end planning workflow:
     1. Runs ML.EXPLAIN_PREDICT against BigQuery ML checkup_gap_model
-    2. Matches interventions based on local structural barriers
-    3. Allocates within budget ceiling
-    4. Runs post-hoc demographic equity audit
-    5. Returns structured allocation response
+    2. Identifies tracts within 25 km of 18 historical Delta closures
+    3. Matches interventions using triage_rules
+    4. Allocates within budget ceiling
+    5. Runs post-hoc demographic equity audit
+    6. Returns structured allocation response
     """
     project_id = GOOGLE_CLOUD_PROJECT
     dataset_id = BIGQUERY_DATASET
 
-    triage_output = explain_and_triage_tracts(
+    # 1. Fetch ML explain predictions
+    tracts = query_ml_explain_predict(
         project_id=project_id,
         dataset_id=dataset_id,
-        budget_limit=budget_limit,
+        top_k=3,
         county_filter=county_filter
+    )
+
+    # 2. Check 25km closure proximity
+    closure_map = check_closure_proximity(
+        project_id=project_id,
+        dataset_id=dataset_id,
+        radius_km=25.0
+    )
+
+    allocated = []
+    unfunded = []
+    spent = 0.0
+
+    # 3. Match interventions and allocate budget
+    for t in tracts:
+        geoid = t["census_tract_geoid"]
+        pred_gap = float(t.get("predicted_gap_pct_pts") or 0.0)
+        top_barriers = [
+            t.get("top_barrier_1"),
+            t.get("top_barrier_2"),
+            t.get("top_barrier_3")
+        ]
+        unserved = float(t.get("unserved_bsl_share") or 0.0)
+        cell_only = float(t.get("cellular_only_share") or 0.0)
+        no_dev = float(t.get("no_device_share") or 0.0)
+        no_veh = float(t.get("no_vehicle_share") or 0.0)
+        nearest_fqhc = float(t.get("nearest_safety_net_km") or 999.0)
+        is_closure = closure_map.get(geoid, True)  # Delta tracts
+
+        decision = match_tract_intervention(
+            predicted_gap=pred_gap,
+            top_barriers=top_barriers,
+            unserved_bsl_share=unserved,
+            cellular_only_share=cell_only,
+            no_device_share=no_dev,
+            no_vehicle_share=no_veh,
+            nearest_fqhc_km=nearest_fqhc,
+            closure_within_25km=is_closure
+        )
+
+        cost = decision["unit_cost"]
+        record = {
+            "census_tract_geoid": geoid,
+            "county_name": t.get("county_name", "Unknown"),
+            "predicted_checkup_gap_pct_pts": pred_gap,
+            "actual_checkup_gap_pct_pts": float(t.get("actual_gap_pct_pts") or 0.0),
+            "top_barrier": t.get("top_barrier_1"),
+            "top_barrier_weight": float(t.get("barrier_1_weight") or 0.0),
+            "intervention_tier": decision["tier"],
+            "intervention": decision["intervention"],
+            "unit_cost_usd": cost,
+            "justification": decision["justification"]
+        }
+
+        if spent + cost <= budget_limit:
+            spent += cost
+            record["allocation_status"] = "FUNDED"
+            allocated.append(record)
+        else:
+            record["allocation_status"] = "UNFUNDED_BUDGET_EXCEEDED"
+            unfunded.append(record)
+
+    # 4. Run post-hoc equity audit on funded tracts
+    funded_geoids = [a["census_tract_geoid"] for a in allocated]
+    audit_res = run_post_output_equity_audit(
+        project_id=project_id,
+        dataset_id=dataset_id,
+        selected_tract_ids=funded_geoids
     )
 
     return {
         "status": "SUCCESS",
         "system_role": "Mississippi Rural Health & Digital Equity Planning Assistant",
         "budget_limit": budget_limit,
-        "total_allocated": triage_output["total_allocated"],
-        "remaining_budget": triage_output["remaining_budget"],
-        "total_tracts_evaluated": triage_output["total_tracts_evaluated"],
-        "total_tracts_funded": triage_output["total_tracts_funded"],
-        "funded_allocations": [a for a in triage_output["allocations"] if a.get("funded")],
-        "unfunded_queue": [a for a in triage_output["allocations"] if not a.get("funded")],
-        "equity_audit": triage_output["equity_audit"]
+        "total_allocated": spent,
+        "remaining_budget": budget_limit - spent,
+        "total_tracts_evaluated": len(tracts),
+        "funded_tract_count": len(allocated),
+        "unfunded_tract_count": len(unfunded),
+        "allocated_tracts": allocated,
+        "equity_audit": audit_res
     }
