@@ -38,18 +38,20 @@ def query_ml_explain_predict(
     ds = dataset_id or BIGQUERY_DATASET
     client = get_bq_client(proj)
 
+    k_val = max(int(top_k), 3)
+
     query = f"""
     SELECT
       f.census_tract_geoid,
       f.rural_urban_context,
       f.checkup_gap_pct_pts AS actual_gap_pct_pts,
       ROUND(predicted_checkup_gap_pct_pts, 2) AS predicted_gap_pct_pts,
-      top_feature_attributions[OFFSET(0)].feature AS top_barrier_1,
-      ROUND(top_feature_attributions[OFFSET(0)].attribution, 3) AS barrier_1_weight,
-      top_feature_attributions[OFFSET(1)].feature AS top_barrier_2,
-      ROUND(top_feature_attributions[OFFSET(1)].attribution, 3) AS barrier_2_weight,
-      top_feature_attributions[OFFSET(2)].feature AS top_barrier_3,
-      ROUND(top_feature_attributions[OFFSET(2)].attribution, 3) AS barrier_3_weight,
+      top_feature_attributions[SAFE_OFFSET(0)].feature AS top_barrier_1,
+      ROUND(top_feature_attributions[SAFE_OFFSET(0)].attribution, 3) AS barrier_1_weight,
+      top_feature_attributions[SAFE_OFFSET(1)].feature AS top_barrier_2,
+      ROUND(top_feature_attributions[SAFE_OFFSET(1)].attribution, 3) AS barrier_2_weight,
+      top_feature_attributions[SAFE_OFFSET(2)].feature AS top_barrier_3,
+      ROUND(top_feature_attributions[SAFE_OFFSET(2)].attribution, 3) AS barrier_3_weight,
       f.unserved_bsl_share,
       f.cellular_only_share,
       f.no_device_share,
@@ -60,7 +62,7 @@ def query_ml_explain_predict(
     FROM ML.EXPLAIN_PREDICT(
       MODEL `{proj}.{ds}.checkup_gap_model`,
       (SELECT * FROM `{proj}.{ds}.v_tract_training_features`),
-      STRUCT({top_k} AS top_k_features)
+      STRUCT({k_val} AS top_k_features)
     ) f
     ORDER BY predicted_checkup_gap_pct_pts DESC;
     """

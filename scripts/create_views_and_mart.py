@@ -152,7 +152,7 @@ def main():
               )
               ORDER BY ST_DISTANCE(t.tract_geom, f.facility_geom) ASC
               LIMIT 1
-            )[OFFSET(0)] AS closest_active_facility,
+            )[SAFE_OFFSET(0)] AS closest_active_facility,
             ARRAY_AGG(
               IF(f.is_statutory_safety_net_clinic,
                 STRUCT(
@@ -166,7 +166,7 @@ def main():
               ) IGNORE NULLS
               ORDER BY ST_DISTANCE(t.tract_geom, f.facility_geom) ASC
               LIMIT 1
-            )[OFFSET(0)] AS closest_safety_net
+            )[SAFE_OFFSET(0)] AS closest_safety_net
           FROM `{S}.acs_income_and_device_ownership` t
           JOIN `{S}.active_health_facilities_registry` f
             ON t.state_code = f.state_code
@@ -188,7 +188,7 @@ def main():
               )
               ORDER BY ST_DISTANCE(t.tract_geom, c.closure_geom) ASC
               LIMIT 1
-            )[OFFSET(0)] AS closest_closure
+            )[SAFE_OFFSET(0)] AS closest_closure
           FROM `{S}.acs_income_and_device_ownership` t
           JOIN `{S}.historical_facility_closures_10yr` c
             ON t.state_code = c.state_code
