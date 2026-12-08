@@ -43,7 +43,7 @@ INNER JOIN `ms_a4i_telehealth.fcc_broadband_coverage_by_tract` AS b USING (censu
 INNER JOIN clinic_dist AS d USING (census_tract_geoid);
 
 
--- 2. Keyed Feature View for `agent/closure_triage` & Extended Challenger Features
+-- 2. Keyed Feature View for Agent Tools & Extended Challenger Features
 CREATE OR REPLACE VIEW `ms_a4i_telehealth.v_tract_features_keyed` AS
 WITH clinic_dist AS (
   SELECT

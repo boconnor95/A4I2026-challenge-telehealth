@@ -10,11 +10,12 @@ import os
 import sys
 from typing import Dict, Any, List, Optional
 
-# Ensure package directory and its parent are in sys.path for robust discovery
+# Ensure package directory, parent, and grandparent repo root are in sys.path
 _current_dir = os.path.dirname(os.path.abspath(__file__))
 _parent_dir = os.path.dirname(_current_dir)
-for _p in [_parent_dir, _current_dir]:
-    if _p not in sys.path:
+_grandparent_dir = os.path.dirname(_parent_dir)
+for _p in [_grandparent_dir, _parent_dir, _current_dir]:
+    if os.path.isdir(_p) and _p not in sys.path:
         sys.path.insert(0, _p)
 
 try:
