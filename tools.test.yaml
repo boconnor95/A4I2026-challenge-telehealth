@@ -1,0 +1,40 @@
+sources:
+  ms-bq:
+    kind: bigquery
+    project: qwiklabs-gcp-00-bf8ffd42eeb5
+
+tools:
+  get_closure_impact_tracts:
+    kind: bigquery-sql
+    source: ms-bq
+    description: >
+      Census tracts within a given distance of the Mississippi health facilities that closed in
+      the last 10 years, nearest closure first, with the closed facility, the distance, the tract's
+      checkup gap (percentage points below the state average, positive = worse) and its main
+      barrier indicators. Use this first to find which tracts lost physical access.
+    parameters:
+      - name: radius_km
+        type: integer
+        description: Search radius around each closure in km (use 25 unless told otherwise)
+    statement: |
+      WITH closures AS (
+        SELECT facility_name AS closed_facility, closure_year,
+               ST_GEOGPOINT(longitude, latitude) AS pt
+        FROM agent_sandbox.historical_facility_closures_10yr),
+      tracts AS (
+        SELECT k.*, ST_GEOGPOINT(a.tract_lon, a.tract_lat) AS pt
+        FROM agent_sandbox.v_tract_features_keyed k
+        JOIN agent_sandbox.acs_income_and_device_ownership a USING (census_tract_geoid))
+      SELECT t.census_tract_geoid, c.closed_facility, c.closure_year,
+             ROUND(ST_DISTANCE(t.pt, c.pt) / 1000, 1) AS km_to_closure,
+             ROUND(t.checkup_gap_pct_pts, 1) AS checkup_gap_pct_pts,
+             ROUND(t.km_to_nearest_clinic, 1) AS km_to_nearest_clinic,
+             t.unserved_bsl_share, t.no_device_share, t.no_vehicle_share, t.diabetes_pct
+      FROM tracts t CROSS JOIN closures c
+      WHERE ST_DISTANCE(t.pt, c.pt) <= @radius_km * 1000
+      QUALIFY ROW_NUMBER() OVER (PARTITION BY t.census_tract_geoid ORDER BY ST_DISTANCE(t.pt, c.pt)) = 1
+      ORDER BY checkup_gap_pct_pts DESC
+
+toolsets:
+  telehealth:
+    - get_closure_impact_tracts
