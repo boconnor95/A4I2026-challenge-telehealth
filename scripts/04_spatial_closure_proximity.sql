@@ -10,7 +10,7 @@ SELECT
   a.county_name,
   c.facility_name AS closed_facility_name,
   c.closure_year,
-  c.facility_type AS closed_facility_type,
+  c.prior_facility_type AS closed_facility_type,
   ROUND(ST_DISTANCE(ST_CENTROID(a.tract_geom), c.closure_geom) / 1000.0, 2) AS distance_to_closure_km
 FROM `a4i_telehealth.acs_income_and_device_ownership` a
 CROSS JOIN `a4i_telehealth.historical_facility_closures_10yr` c
