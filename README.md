@@ -45,6 +45,10 @@ All data, feature engineering, spatial proximity calculations, ML training, and 
 qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth
 ```
 
+- **Full Column-by-Column Data Dictionary (types, units/scales, provenance, guardrails):** [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md)
+- **Agent Context Reference:** [`AGENTS.md`](AGENTS.md)
+- **Apply Native BigQuery Column Descriptions:** [`sql/02_apply_column_descriptions.sql`](sql/02_apply_column_descriptions.sql)
+
 ### 3.1 Tables (6 Total)
 
 | Table Name | Rows | Cols | Grain | Provenance | Purpose & Key Columns Available |
@@ -63,7 +67,7 @@ qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth
 | View Name | Rows | Cols | Purpose & Logic |
 |---|---:|---:|---|
 | **`v_tract_training_features`** | 65 | 12 | **Leakage-free, collinearity-free, race-free ML feature view.** Joins `cdc_tract_health_utilization`, `acs_income_and_device_ownership`, `fcc_broadband_coverage_by_tract`, and `nearest_safety_net_km` via `ST_DISTANCE(ST_CENTROID(tract_geom), facility_geom)`. Exposes `census_tract_geoid`, `state_code`, `rural_urban_context`, target `checkup_gap_pct_pts`, and 8 numeric features (`unserved_bsl_share`, `no_internet_share`, `cellular_only_share`, `no_device_share`, `no_vehicle_share`, `poverty_rate`, `uninsured_adults_pct`, `nearest_safety_net_km`). |
-| **`v_tract_features_keyed`** | 65 | 16 | **Agent feature & percentile-triage view** consumed by `agent/closure_triage/agent.py`. Extends `v_tract_training_features` with `county_name`, `km_to_nearest_clinic`, `diabetes_pct`, and `hypertension_pct` (still 100% leakage-free and `audit_*`-free) so `explain_tract_barriers` and `recommend_intervention` can run live `ML.EXPLAIN_PREDICT` and percentile rank triage per tract. |
+| **`v_tract_features_keyed`** | 65 | 16 | **Extended keyed feature & percentile-triage view** adding `county_name`, `km_to_nearest_clinic`, `diabetes_pct`, and `hypertension_pct` on top of `v_tract_training_features` (100% leakage-free and `audit_*`-free) for tract-level barrier inspection and ranking. |
 | **`v_tract_explain_predict`** | 65 | 7 | **Live per-tract barrier attribution view.** Wraps `ML.EXPLAIN_PREDICT(MODEL ms_a4i_telehealth.checkup_gap_model, ..., STRUCT(3 AS top_k_features))` over `v_tract_training_features` joined with `county_name` from `acs_income_and_device_ownership`. Returns `census_tract_geoid`, `county_name`, `rural_urban_context`, `actual_checkup_gap_pct_pts`, `predicted_checkup_gap_pct_pts`, `baseline_prediction_value`, and `top_feature_attributions`. |
 | **`v_closure_impact_tracts`** | 1,170 | 11 | **Spatial closure-impact lookup view** (`65 tracts × 18 closures`). Cross-joins `acs_income_and_device_ownership` and `fcc_broadband_coverage_by_tract` against `historical_facility_closures_10yr`, computing `distance_km` via `ST_DISTANCE(tract_geom, closure_geom) / 1000.0` and flagging `within_25km_impact_zone` (`<= 25 km`). |
 
@@ -129,7 +133,7 @@ SELECT * FROM ML.EVALUATE(MODEL `qwiklabs-gcp-00-bf8ffd42eeb5.ms_a4i_telehealth.
 
 ## 5. Repository Structure & Technology Stack
 
-- **`agent/`**: Team ADK & BigQuery ML triage agent package (`agent/closure_triage/agent.py`, `agent/agent.py`, `agent/tools/*`, `tools.yaml`).
+- **`agent/`**: Team ADK & BigQuery ML triage agent package (`agent/agent.py` + `agent/tools/` modules: `bq_client.py`, `ml_explain.py`, `triage_rules.py`, `equity_audit.py`).
 - **`healthcare-assistant/`**: Dedicated healthcare assistant package with nested `agent/` directory, full setup instructions, and Cloud Run deployment scripts (see [`healthcare-assistant/README.md`](healthcare-assistant/README.md)).
 - **`app/`**: Interactive FastAPI web UI (`app/main.py`, `app/planner_engine.py`, `app/static/*`) wired directly to `agent/` for conversational ADK triage alongside live budget scenario simulation, spatial map rendering, and board memo generation.
 - **`sql/` & `scripts/`**: BigQuery ML & view DDL (`sql/01_bqml_pipeline.sql`), model training (`scripts/build_bqml.py`), view & mart materialization (`scripts/create_views_and_mart.py`), SQL reference queries (`scripts/01..05_*.sql`), and data loader (`scripts/load.sh`).
