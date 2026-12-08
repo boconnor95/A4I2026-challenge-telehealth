@@ -1,4 +1,4 @@
-/* Mississippi Delta Post-Closure Triage & $1.8M Allocation Command Center */
+/* Mississippi Delta Telehealth Planner */
 
 const IV_COLORS = {
   mobile_clinic_van: "#d97706",
@@ -13,7 +13,6 @@ const state = {
   facilities: [],
   closures: [],
   plan: null,
-  diagnostics: null,
   memoMarkdown: "",
   selectedGeoid: null,
   sessionId: null,
@@ -49,7 +48,6 @@ async function init() {
     state.facilities = data.facilities || [];
     state.closures = data.closures || [];
     state.plan = data.plan;
-    state.diagnostics = data.diagnostics;
     state.memoMarkdown = data.memo_markdown || "";
 
     renderAll();
@@ -58,7 +56,7 @@ async function init() {
     }
   } catch (err) {
     console.error("Bootstrap error:", err);
-    document.getElementById("live-status-pill").textContent = "⚠ Connecting to BigQuery...";
+    document.getElementById("live-status-pill").textContent = "⚠ Connecting...";
   }
 }
 
@@ -81,7 +79,7 @@ function initMap() {
   if (!window.L) return;
   state.map = L.map("delta-map", { preferCanvas: true }).setView([33.58, -90.62], 8);
   L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    attribution: "&copy; CARTO &middot; US Census TIGER/Line",
+    attribution: "&copy; CARTO &middot; US Census",
     maxZoom: 16,
   }).addTo(state.map);
 
@@ -99,9 +97,7 @@ function renderAll() {
   renderKPIs();
   renderMapLayers();
   renderAllocationTable();
-  renderCounterfactualAndCounties();
-  renderRigorTab();
-  renderEquityAndMemo();
+  renderSummaryAndMemo();
 }
 
 function renderKPIs() {
@@ -109,21 +105,16 @@ function renderKPIs() {
   if (!p) return;
   document.getElementById("kpi-allocated").textContent = `${fmtUSD(p.total_allocated_usd)} / ${fmtUSD(p.budget_usd)}`;
   document.getElementById("kpi-tracts-sub").textContent =
-    `${p.funded_tract_count} of ${p.candidate_tract_count} eligible tracts · ${Number(p.safety_guarantees.total_population_reached).toLocaleString()} residents`;
+    `${p.funded_tract_count} of ${p.candidate_tract_count} tracts · ${Number(p.safety_guarantees.total_population_reached).toLocaleString()} residents`;
 
   const cf = p.naive_all_tablets_counterfactual;
   document.getElementById("kpi-waste").textContent = `${fmtUSD(cf.wasted_grant_dollars_usd)} (${cf.wasted_share_pct}%)`;
   document.getElementById("kpi-waste-sub").textContent =
-    `Wasted in ${cf.tracts_where_tablets_fail} dead-zone tracts under 100%-tablets · AI sends 0`;
+    `Saved across ${cf.tracts_where_tablets_fail} offline tracts`;
 
   const rural25 = state.tracts.filter((t) => t.rural_urban_context === "Rural" && t.within_25km_closure_zone).length;
   const all25 = state.tracts.filter((t) => t.within_25km_closure_zone).length;
-  document.getElementById("kpi-closure-zone").textContent = `${rural25} Rural Tracts (${all25} Total)`;
-
-  if (state.diagnostics && state.diagnostics.primary_model && state.diagnostics.primary_model.metrics) {
-    const m = state.diagnostics.primary_model.metrics;
-    document.getElementById("kpi-r2").textContent = `R² = ${Number(m.r2_score).toFixed(3)} · MAE ${Number(m.mean_absolute_error).toFixed(2)}`;
-  }
+  document.getElementById("kpi-closure-zone").textContent = `${rural25} Rural (${all25} Total)`;
 }
 
 function renderMapLayers() {
@@ -140,7 +131,6 @@ function renderMapLayers() {
 
   const showRings = document.getElementById("toggle-25km-rings").checked;
 
-  // 25 km closure buffer rings
   if (showRings) {
     state.closures.forEach((c) => {
       if (!c.latitude || !c.longitude) return;
@@ -157,7 +147,6 @@ function renderMapLayers() {
     });
   }
 
-  // Census tract GeoJSON polygons
   state.tracts.forEach((t) => {
     if (!t.tract_geojson) return;
     const alloc = allocMap[t.census_tract_geoid];
@@ -178,9 +167,8 @@ function renderMapLayers() {
       });
       layer.bindTooltip(
         `<strong>Tract ${t.census_tract_geoid}</strong> (${t.county_name})<br/>` +
-        `Pred. Gap: <strong>${t.predicted_checkup_gap_pct_pts >= 0 ? "+" : ""}${t.predicted_checkup_gap_pct_pts} pts</strong><br/>` +
-        `Unserved BSLs: ${(t.unserved_bsl_share * 100).toFixed(1)}% · Closure: ${t.nearest_closure_km} km<br/>` +
-        `Plan: <strong>${alloc ? alloc.intervention_label : (isUrban ? "Urban Comparator (Hinds)" : "Unfunded at current ceiling")}</strong>`,
+        `Checkup Gap: <strong>${t.predicted_checkup_gap_pct_pts >= 0 ? "+" : ""}${t.predicted_checkup_gap_pct_pts} pts</strong><br/>` +
+        `Plan: <strong>${alloc ? alloc.intervention_label : (isUrban ? "Urban Comparator" : "Unfunded")}</strong>`,
         { sticky: true }
       );
       layer.on("click", () => selectTract(t.census_tract_geoid, false));
@@ -188,7 +176,6 @@ function renderMapLayers() {
     } catch (_e) {}
   });
 
-  // Active statutory safety-net clinics (FQHC / RHC / CAH)
   state.facilities.filter((f) => f.is_statutory_safety_net_clinic).forEach((f) => {
     if (!f.latitude || !f.longitude) return;
     L.circleMarker([f.latitude, f.longitude], {
@@ -198,15 +185,10 @@ function renderMapLayers() {
       fillColor: "#10b981",
       fillOpacity: 0.9,
     })
-      .bindPopup(
-        `<strong>🏥 ${f.facility_name}</strong><br/>` +
-        `${f.facility_type} · ${f.city} (${f.county_name})<br/>` +
-        `HRSA HPSA Primary Care Score: <strong>${f.hpsa_primary_care_score}</strong>`
-      )
+      .bindPopup(`<strong>${f.facility_name}</strong><br/>${f.facility_type} · ${f.city}, ${f.county_name}`)
       .addTo(state.facilityLayer);
   });
 
-  // 18 Historical Hospital & Clinic Closures
   state.closures.forEach((c) => {
     if (!c.latitude || !c.longitude) return;
     const isHosp = (c.facility_name || "").includes("Hospital");
@@ -217,12 +199,7 @@ function renderMapLayers() {
       fillColor: "#dc2626",
       fillOpacity: 0.95,
     })
-      .bindPopup(
-        `<strong>🚨 CLOSED (${c.closure_year}): ${c.facility_name}</strong><br/>` +
-        `Type: ${c.prior_facility_type}<br/>` +
-        `Location: ${c.city}, ${c.county_name}<br/>` +
-        `ID: <code>${c.closure_event_id}</code>`
-      )
+      .bindPopup(`<strong>Closed (${c.closure_year}): ${c.facility_name}</strong><br/>${c.city}, ${c.county_name}`)
       .addTo(state.closureLayer);
   });
 }
@@ -248,7 +225,7 @@ function selectTract(geoid, panMap = true) {
     badge.textContent = `#${alloc.rank} · ${alloc.intervention_label} (${fmtUSD(alloc.cost_usd)})`;
   } else {
     badge.className = "iv-badge iv-unfunded";
-    badge.textContent = t.rural_urban_context === "Rural" ? "Unfunded at Current Budget" : "Hinds Urban Comparator";
+    badge.textContent = t.rural_urban_context === "Rural" ? "Unfunded" : "Urban Comparator";
   }
 
   const attrs = (t.top_attributions || []).slice(0, 3);
@@ -261,8 +238,8 @@ function selectTract(geoid, panMap = true) {
       return `
         <div class="attr-row">
           <div class="attr-meta">
-            <span><strong>${a.feature}</strong> <span style="color:var(--ink-subtle)">(${a.label})</span></span>
-            <strong style="color:${color}">${pos ? "+" : ""}${a.attribution.toFixed(3)} pts</strong>
+            <span><strong>${a.label}</strong></span>
+            <strong style="color:${color}">${pos ? "+" : ""}${a.attribution.toFixed(2)} pts</strong>
           </div>
           <div class="attr-track">
             <div class="attr-fill" style="width:${pct}%; background:${color};"></div>
@@ -272,49 +249,44 @@ function selectTract(geoid, panMap = true) {
     })
     .join("");
 
-  const branchLabel = t.is_dead_zone
-    ? `<span class="iv-badge iv-mobile_clinic_van">Dead-Zone Branch (${(t.unserved_bsl_share * 100).toFixed(1)}% Unserved BSLs)</span>`
-    : `<span class="iv-badge iv-telehealth_kiosk">Connectivity Available (${(100 - t.unserved_bsl_share * 100).toFixed(1)}% Served BSLs)</span>`;
-
-  const tabletGuardrail = t.tablet_connectivity_viable && !t.is_double_jeopardy
-    ? `<span style="color:var(--ok); font-weight:600;">✔ LTE/Broadband Verified (Tablets Viable)</span>`
-    : `<span style="color:var(--danger); font-weight:700;">⛔ BLOCKED: Dead Zone / Double-Jeopardy (Tablet would sit dark)</span>`;
+  const connectivityNote = t.tablet_connectivity_viable && !t.is_double_jeopardy
+    ? `<span style="color:var(--ok); font-weight:600;">Connectivity verified — tablets viable</span>`
+    : `<span style="color:var(--danger); font-weight:600;">Low connectivity / high isolation — physical care or fiber needed</span>`;
 
   document.getElementById("insp-body").innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px;">
       <div>
         <strong style="font-size:15px;">Tract ${t.census_tract_geoid}</strong>
-        <span style="color:var(--ink-muted);"> · ${t.county_name} (${t.rural_urban_context})</span>
+        <span style="color:var(--ink-muted);"> · ${t.county_name}</span>
       </div>
-      <div style="font-size:12px; color:var(--ink-muted);">${Number(t.total_population).toLocaleString()} pop · ${Number(t.total_households).toLocaleString()} HH</div>
+      <div style="font-size:12px; color:var(--ink-muted);">${Number(t.total_population).toLocaleString()} residents</div>
     </div>
 
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; background:#f8fafc; padding:8px 10px; border-radius:7px; margin-bottom:10px; border:1px solid var(--border);">
       <div>
-        <div style="font-size:10.5px; color:var(--ink-subtle);">PREDICTED GAP</div>
+        <div style="font-size:10.5px; color:var(--ink-subtle);">CHECKUP GAP</div>
         <strong style="font-size:15px;">${t.predicted_checkup_gap_pct_pts >= 0 ? "+" : ""}${t.predicted_checkup_gap_pct_pts} pts</strong>
       </div>
       <div>
-        <div style="font-size:10.5px; color:var(--ink-subtle);">EMPIRICAL CHECKUP</div>
-        <strong style="font-size:15px;">${t.routine_checkup_pct}%</strong> <span style="font-size:11px; color:var(--ink-subtle);">(MS ${t.state_mean_checkup_pct}%)</span>
+        <div style="font-size:10.5px; color:var(--ink-subtle);">CHECKUP RATE</div>
+        <strong style="font-size:15px;">${t.routine_checkup_pct}%</strong>
       </div>
       <div>
-        <div style="font-size:10.5px; color:var(--ink-subtle);">CHRONIC ISOLATION</div>
-        <strong style="font-size:15px;">${t.chronic_isolation_score}/100</strong> <span style="font-size:11px; color:var(--ink-subtle);">(${(t.diabetes_pct * 100).toFixed(1)}% diab.)</span>
+        <div style="font-size:10.5px; color:var(--ink-subtle);">UNSERVED BSLs</div>
+        <strong style="font-size:15px;">${(t.unserved_bsl_share * 100).toFixed(1)}%</strong>
       </div>
     </div>
 
     <div style="margin-bottom:10px;">
-      <div style="font-size:11.5px; font-weight:700; margin-bottom:5px;">Top 3 Local Drivers from BigQuery <code>ML.EXPLAIN_PREDICT</code></div>
+      <div style="font-size:11.5px; font-weight:700; margin-bottom:5px;">Top 3 Barrier Drivers</div>
       ${attrBars}
     </div>
 
     <div style="font-size:12px; border-top:1px solid var(--border); padding-top:8px; display:flex; flex-direction:column; gap:5px;">
-      <div><strong>Phase 4 Triage Branch:</strong> ${branchLabel}</div>
-      <div><strong>Tablet Guardrail:</strong> ${tabletGuardrail}</div>
+      <div><strong>Connectivity:</strong> ${connectivityNote}</div>
       <div><strong>Nearest Closure:</strong> ${t.nearest_closure_km} km — <em>${t.nearest_closure_name}</em> (${t.nearest_closure_year})</div>
-      <div><strong>Nearest Safety-Net Clinic:</strong> ${t.nearest_safety_net_km} km — <em>${t.nearest_safety_net_name}</em> (HPSA ${t.nearest_safety_net_hpsa})</div>
-      ${alloc ? `<div style="background:#f0f9ff; border-left:3px solid #2563eb; padding:6px 8px; border-radius:4px; margin-top:3px;"><strong>Why Matched:</strong> ${alloc.rationale}</div>` : ""}
+      <div><strong>Nearest Clinic:</strong> ${t.nearest_safety_net_km} km — <em>${t.nearest_safety_net_name}</em></div>
+      ${alloc ? `<div style="background:#f0f9ff; border-left:3px solid #2563eb; padding:6px 8px; border-radius:4px; margin-top:3px;"><strong>Recommendation:</strong> ${alloc.rationale}</div>` : ""}
     </div>
   `;
 }
@@ -323,12 +295,12 @@ function renderAllocationTable() {
   const tbody = document.getElementById("alloc-tbody");
   const allocs = state.plan?.allocations || [];
   document.getElementById("alloc-table-title").textContent =
-    `Ranked Intervention Allocation Plan (${allocs.length} Funded Tracts · ${fmtUSD(state.plan?.total_allocated_usd)})`;
+    `Allocation Plan (${allocs.length} Funded Tracts · ${fmtUSD(state.plan?.total_allocated_usd)})`;
 
   tbody.innerHTML = allocs
     .map((a) => {
       const top1 = a.top_attributions && a.top_attributions[0]
-        ? `${a.top_attributions[0].feature} (${a.top_attributions[0].attribution >= 0 ? "+" : ""}${a.top_attributions[0].attribution.toFixed(2)})`
+        ? a.top_attributions[0].label
         : "—";
       const sel = state.selectedGeoid === a.census_tract_geoid ? "selected" : "";
       return `
@@ -337,7 +309,7 @@ function renderAllocationTable() {
           <td><code>${a.census_tract_geoid}</code></td>
           <td>${a.county_name.replace(" County", "")}</td>
           <td><strong>${a.predicted_checkup_gap_pct_pts >= 0 ? "+" : ""}${a.predicted_checkup_gap_pct_pts.toFixed(2)}</strong> pts</td>
-          <td><code>${top1}</code></td>
+          <td>${top1}</td>
           <td>${a.unserved_bsl_pct}%</td>
           <td>${a.no_device_pct}%</td>
           <td>${a.nearest_safety_net_km} km / ${a.nearest_closure_km} km</td>
@@ -353,41 +325,34 @@ function renderAllocationTable() {
   });
 }
 
-function renderCounterfactualAndCounties() {
+function renderSummaryAndMemo() {
   const p = state.plan;
   if (!p) return;
   const cf = p.naive_all_tablets_counterfactual;
   const c = p.counts_by_intervention;
   const sp = p.spend_by_intervention;
 
-  const failedList = (cf.example_failed_tracts || [])
-    .map((x) => `<li><code>${x.census_tract_geoid}</code> (${x.county_name}): <strong>${x.unserved_bsl_pct}% unserved BSLs</strong>, ${x.no_internet_pct}% no home internet</li>`)
-    .join("");
-
   document.getElementById("cf-bad-card").innerHTML = `
-    <h3 style="margin:0 0 6px; color:var(--danger);">❌ Board's Naive Proposal: Spend 100% on Telehealth Tablets</h3>
-    <p style="margin:4px 0 10px; color:var(--ink-muted);">${cf.board_proposal}</p>
-    <div style="font-size:22px; font-weight:800; color:var(--danger); margin-bottom:6px;">
-      ${fmtUSD(cf.wasted_grant_dollars_usd)} Wasted (${cf.wasted_share_pct}% of Grant)
+    <h3 style="margin:0 0 6px; color:var(--danger);">100% Tablets Proposal</h3>
+    <div style="font-size:20px; font-weight:800; color:var(--danger); margin-bottom:6px;">
+      ${fmtUSD(cf.wasted_grant_dollars_usd)} Wasted (${cf.wasted_share_pct}%)
     </div>
-    <p style="margin:4px 0;">
-      <strong>${cf.tracts_where_tablets_fail} tracts</strong> fail connectivity guardrails — stranding
-      <strong>${Number(cf.offline_households_stranded).toLocaleString()} zero-internet households</strong> with tablets that cannot hold a video checkup:
+    <p style="margin:4px 0; color:var(--ink-muted);">
+      <strong>${cf.tracts_where_tablets_fail} tracts</strong> lack reliable broadband, leaving
+      <strong>${Number(cf.offline_households_stranded).toLocaleString()} households</strong> unable to connect.
     </p>
-    <ul style="margin:6px 0 0; padding-left:18px; font-size:12px;">${failedList}</ul>
   `;
 
   document.getElementById("cf-good-card").innerHTML = `
-    <h3 style="margin:0 0 6px; color:var(--ok);">✅ AI Barrier-Matched Plan (<code>ML.EXPLAIN_PREDICT</code> + GIS)</h3>
-    <p style="margin:4px 0 10px; color:var(--ink-muted);">Allocates ${fmtUSD(p.total_allocated_usd)} across ${p.funded_tract_count} tracts with hard dead-zone guardrails</p>
-    <div style="font-size:22px; font-weight:800; color:var(--ok); margin-bottom:8px;">
-      0 Tablets Sent to Dead Zones · ${p.safety_guarantees.double_jeopardy_funded} Double-Jeopardy Deserts Reached
+    <h3 style="margin:0 0 6px; color:var(--ok);">Recommended Allocation Mix</h3>
+    <div style="font-size:20px; font-weight:800; color:var(--ok); margin-bottom:8px;">
+      ${fmtUSD(p.total_allocated_usd)} across ${p.funded_tract_count} Tracts
     </div>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12.2px;">
-      <div>🚐 <strong>Mobile Clinic Vans:</strong> ${c.mobile_clinic_van} tracts (${fmtUSD(sp.mobile_clinic_van)})</div>
-      <div>🌐 <strong>Wireline Subsidies:</strong> ${c.wireline_broadband_subsidy} tracts (${fmtUSD(sp.wireline_broadband_subsidy)})</div>
-      <div>🏥 <strong>Anchor Telehealth Kiosks:</strong> ${c.telehealth_kiosk} tracts (${fmtUSD(sp.telehealth_kiosk)})</div>
-      <div>📱 <strong>LTE Tablet Kits (Verified):</strong> ${c.cellular_tablet_kit} tracts (${fmtUSD(sp.cellular_tablet_kit)})</div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:12.2px;">
+      <div><strong>Mobile Vans:</strong> ${c.mobile_clinic_van} (${fmtUSD(sp.mobile_clinic_van)})</div>
+      <div><strong>Wireline:</strong> ${c.wireline_broadband_subsidy} (${fmtUSD(sp.wireline_broadband_subsidy)})</div>
+      <div><strong>Kiosks:</strong> ${c.telehealth_kiosk} (${fmtUSD(sp.telehealth_kiosk)})</div>
+      <div><strong>Tablet Kits:</strong> ${c.cellular_tablet_kit} (${fmtUSD(sp.cellular_tablet_kit)})</div>
     </div>
   `;
 
@@ -408,95 +373,8 @@ function renderCounterfactualAndCounties() {
       `;
     })
     .join("");
-}
 
-function renderRigorTab() {
-  const d = state.diagnostics;
-  if (!d) return;
-  const mLin = d.primary_model?.metrics || {};
-  const mTree = d.boosted_tree_model?.metrics || {};
-  const mBase = d.baseline_model?.metrics || {};
-
-  document.getElementById("rigor-eval-box").innerHTML = `
-    <table>
-      <thead>
-        <tr>
-          <th>BigQuery ML Model</th>
-          <th>Family</th>
-          <th>R² Score</th>
-          <th>MAE (pts)</th>
-          <th>RMSE (pts)</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>checkup_gap_model</code> <strong>(Primary)</strong></td>
-          <td><code>LINEAR_REG</code> (L2=0.5, Chronic-Adjusted)</td>
-          <td><strong>${Number(mLin.r2_score || 0).toFixed(3)}</strong></td>
-          <td>${Number(mLin.mean_absolute_error || 0).toFixed(3)}</td>
-          <td>${Math.sqrt(Number(mLin.mean_squared_error || 0)).toFixed(3)}</td>
-        </tr>
-        <tr>
-          <td><code>checkup_gap_boosted_tree</code></td>
-          <td><code>BOOSTED_TREE_REGRESSOR</code> (depth=2)</td>
-          <td><strong>${Number(mTree.r2_score || 0).toFixed(3)}</strong></td>
-          <td>${Number(mTree.mean_absolute_error || 0).toFixed(3)}</td>
-          <td>${Math.sqrt(Number(mTree.mean_squared_error || 0)).toFixed(3)}</td>
-        </tr>
-        <tr>
-          <td><code>checkup_gap_baseline_linear</code></td>
-          <td><code>LINEAR_REG</code> (Unadjusted 9-feature)</td>
-          <td>${Number(mBase.r2_score || 0).toFixed(3)}</td>
-          <td>${Number(mBase.mean_absolute_error || 0).toFixed(3)}</td>
-          <td>${Math.sqrt(Number(mBase.mean_squared_error || 0)).toFixed(3)}</td>
-        </tr>
-      </tbody>
-    </table>
-    <p style="font-size:12px; color:var(--ink-muted); margin-top:10px;">
-      <strong>Why R² &lt; 1.00 proves rigor:</strong> Leaving <code>routine_checkup_within_1yr_pct</code> in features causes trivial <code>R² = 1.000</code> algebraic subtraction leakage. Controlling for chronic burden (<code>diabetes_pct</code>) lifts honest explanatory power from <code>R² = ${Number(mBase.r2_score || 0).toFixed(2)}</code> to <code>R² = ${Number(mLin.r2_score || 0).toFixed(2)}</code> because older rural Delta residents seek chronic disease management despite severe post-closure travel barriers.
-    </p>
-  `;
-
-  const ge = d.primary_model?.global_explain || [];
-  const maxG = Math.max(0.1, ...ge.map((g) => g.attribution));
-  document.getElementById("rigor-global-box").innerHTML = ge
-    .slice(0, 8)
-    .map((g) => {
-      const w = Math.round((g.attribution / maxG) * 100);
-      return `
-        <div class="attr-row">
-          <div class="attr-meta">
-            <span><code>${g.feature}</code></span>
-            <strong>${g.attribution.toFixed(3)}</strong>
-          </div>
-          <div class="attr-track">
-            <div class="attr-fill" style="width:${w}%; background:#2563eb;"></div>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
-
-  const h = d.hygiene_checks || {};
-  const provRows = (d.data_provenance || [])
-    .map((p) => `<tr><td><code>${p.table}</code></td><td><strong>${p.status}</strong></td><td>${p.source}</td></tr>`)
-    .join("");
-
-  document.getElementById("rigor-hygiene-box").innerHTML = `
-    <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-      <span class="iv-badge iv-telehealth_kiosk">✔ Leaked Checkup Columns in View: ${(h.leaked_target_columns_present || []).length}</span>
-      <span class="iv-badge iv-telehealth_kiosk">✔ Collinear satellite_only_bsl_count: ${(h.collinear_satellite_bsl_present || []).length}</span>
-      <span class="iv-badge iv-telehealth_kiosk">✔ audit_* Race Columns in Training: ${(h.audit_race_columns_present || []).length}</span>
-    </div>
-    <table>
-      <thead><tr><th>BigQuery Table</th><th>Empirical vs. Modeled Status</th><th>Source &amp; Provenance</th></tr></thead>
-      <tbody>${provRows}</tbody>
-    </table>
-  `;
-}
-
-function renderEquityAndMemo() {
-  const eq = state.plan?.equity_audit;
+  const eq = p.equity_audit;
   if (eq) {
     const cohorts = [
       eq.funded_priority_tracts,
@@ -507,25 +385,19 @@ function renderEquityAndMemo() {
 
     document.getElementById("equity-tbody").innerHTML = cohorts
       .map(
-        (c) => `
+        (row) => `
         <tr>
-          <td><strong>${c.cohort}</strong></td>
-          <td>${c.tracts}</td>
-          <td>${Number(c.total_population || 0).toLocaleString()}</td>
-          <td>${c.avg_poverty_pct}%</td>
-          <td>${c.avg_no_vehicle_pct}%</td>
-          <td><strong>${c.avg_unserved_bsl_pct}%</strong></td>
-          <td>${c.avg_no_internet_pct}%</td>
-          <td>${c.audit_black_pct}%</td>
-          <td>${c.audit_hispanic_pct}%</td>
-          <td>${c.audit_indigenous_pct}%</td>
+          <td><strong>${row.cohort}</strong></td>
+          <td>${row.tracts}</td>
+          <td>${Number(row.total_population || 0).toLocaleString()}</td>
+          <td>${row.avg_poverty_pct}%</td>
+          <td>${row.avg_no_vehicle_pct}%</td>
+          <td><strong>${row.avg_unserved_bsl_pct}%</strong></td>
+          <td>${row.avg_no_internet_pct}%</td>
         </tr>
       `
       )
       .join("");
-
-    document.getElementById("equity-note").textContent =
-      "Key Equity Audit Finding: Uncalibrated state-wide checkup-gap scores would divert dollars to dense urban Hinds County (only 8.7% unserved BSLs) while stranding rural Delta hospital-closure tracts (28.4% unserved BSLs, higher zero-vehicle & poverty rates). Zero audit_* columns were passed to CREATE MODEL.";
   }
 
   document.getElementById("memo-rendered").innerHTML = renderMarkdown(state.memoMarkdown);
@@ -602,8 +474,8 @@ function setupControls() {
   document.getElementById("btn-copy-memo").addEventListener("click", async () => {
     await navigator.clipboard.writeText(state.memoMarkdown || "");
     const btn = document.getElementById("btn-copy-memo");
-    btn.textContent = "✅ Copied!";
-    setTimeout(() => (btn.textContent = "📋 Copy Markdown"), 1800);
+    btn.textContent = "Copied!";
+    setTimeout(() => (btn.textContent = "Copy"), 1800);
   });
 
   document.getElementById("btn-print-memo").addEventListener("click", () => {
@@ -626,7 +498,7 @@ function setupChat() {
 
     const loadingDiv = document.createElement("div");
     loadingDiv.className = "msg agent";
-    loadingDiv.innerHTML = `<span style="color:var(--ink-muted)">🔄 Querying BigQuery ML &amp; ADK tools...</span>`;
+    loadingDiv.innerHTML = `<span style="color:var(--ink-muted)">Thinking...</span>`;
     box.appendChild(loadingDiv);
     box.scrollTop = box.scrollHeight;
 
@@ -642,15 +514,9 @@ function setupChat() {
       const data = await res.json();
       if (data.session_id) state.sessionId = data.session_id;
 
-      const toolsHtml = (data.tool_calls || []).length
-        ? `<div class="tool-trace">${data.tool_calls
-            .map((tc) => `<span class="tool-chip">🔧 ${tc.tool}()</span>`)
-            .join("")}</div>`
-        : "";
-
-      loadingDiv.innerHTML = toolsHtml + renderMarkdown(data.reply || "");
+      loadingDiv.innerHTML = renderMarkdown(data.reply || "");
     } catch (err) {
-      loadingDiv.innerHTML = `<span style="color:var(--danger)">Error contacting ADK agent: ${err.message}</span>`;
+      loadingDiv.innerHTML = `<span style="color:var(--danger)">Error: ${err.message}</span>`;
     } finally {
       sendBtn.disabled = false;
       box.scrollTop = box.scrollHeight;
