@@ -21,7 +21,103 @@ This project delivers an **AI Access-Equity Planning Assistant** built with Goog
 
 ---
 
-## 2. Team Workstream Breakdown (4 Lanes)
+## 2. End-to-End System Architecture
+
+The solution uses a 5-layer modular cloud architecture that decouples empirical data storage, explainable machine learning, agent orchestration, and interactive decision support:
+
+```mermaid
+flowchart TD
+    subgraph Layer1["1. Data & Ingestion Layer (BigQuery)"]
+        D1["cdc_tract_health_utilization<br/>(100% Empirical CDC PLACES)"]
+        D2["acs_income_and_device_ownership<br/>(Census ACS: Devices, Vehicles, Internet)"]
+        D3["fcc_broadband_coverage_by_tract<br/>(Modeled BSL Speeds)"]
+        D4["active_health_facilities_registry<br/>(CMS NPPES Type-2 Clinics)"]
+        D5["historical_facility_closures_10yr<br/>(18 MS Delta Closures)"]
+    end
+
+    subgraph Layer2["2. Analytics & Explainable ML Layer (BigQuery ML + GIS)"]
+        V1["v_tract_training_features<br/>(Leakage-Free, Collinearity-Free)"]
+        M1["checkup_gap_model<br/>(LINEAR_REG / BOOSTED_TREE)"]
+        EX["ML.EXPLAIN_PREDICT<br/>(Top 3 Local Barrier Drivers)"]
+        GIS["BigQuery GIS ST_DISTANCE<br/>(25 km Closure Impact Radius)"]
+    end
+
+    subgraph Layer3["3. Protocol & Tool Interface Layer (MCP)"]
+        MCP["Model Context Protocol (MCP)<br/>Toolbox for Databases / BigQuery MCP"]
+        T1["Tool: get_closure_impact_tracts()"]
+        T2["Tool: explain_tract_barriers()"]
+        T3["Tool: recommend_intervention()"]
+        T4["Tool: run_equity_audit()"]
+    end
+
+    subgraph Layer4["4. Agent Reasoning & Orchestration (ADK + Gemini)"]
+        ADK["Google Agent Development Kit (ADK)"]
+        GEM["Gemini Multi-Turn LLM<br/>• Budget Constraint Solving<br/>• Triage Decision Logic<br/>• Grant Brief Drafting"]
+    end
+
+    subgraph Layer5["5. Deployment & User Interface Layer"]
+        CR["Google Cloud Run / Agent Runtime"]
+        UI["Interactive UI (adk web / Streamlit)<br/>• Tract Priority Table<br/>• Barrier Attribution Chips<br/>• Intervention Allocation Plan<br/>• Post-Output Demographic Audit"]
+        USER(["State Broadband & Rural Health Planner"])
+    end
+
+    D1 & D2 & D3 --> V1
+    V1 --> M1
+    M1 --> EX
+    D4 & D5 --> GIS
+
+    EX & GIS --> MCP
+    MCP --> T1 & T2 & T3 & T4
+    T1 & T2 & T3 & T4 --> ADK
+    ADK <--> GEM
+    ADK --> CR
+    CR --> UI
+    USER <--> UI
+```
+
+### Architectural Layer Breakdown
+
+| Layer | Technologies | Responsibilities |
+|---|---|---|
+| **1. Data & Storage** | Google BigQuery | Hosts 5 validated tables for Mississippi (65 tracts across 5 Delta counties and Hinds County). Preserves empirical purity (CDC checkup rates, CMS NPPES facilities) vs. modeled FCC broadband tiers. |
+| **2. Analytics & ML** | BigQuery ML & GIS | Trains regression models to predict `checkup_gap_pct_pts`. Uses `ML.EXPLAIN_PREDICT` with `ENABLE_GLOBAL_EXPLAIN = TRUE` for tract-level attribution. Calculates spatial buffers using `ST_DISTANCE` around the 18 closure sites. |
+| **3. Tool Integration** | Model Context Protocol (MCP) | Exposes parameterized SQL endpoints to the agent. Formulates queries as discrete callable tools with typed input/output schemas. |
+| **4. Agent Reasoning** | Google ADK & Gemini | Manages multi-turn conversation state, executes deterministic triage rules (matching barriers to tablet kits, kiosks, vans, or fiber), optimizes budget ceilings, and drafts executive justification memos. |
+| **5. Delivery & UI** | Cloud Run & Web Interface | Serves the agent as a scalable containerized API and interactive web interface allowing planners to test different budget and grant scenarios. |
+
+---
+
+### Request-Response Data Flow Pipeline
+
+```
+ Planner Request: "Hospital X in Sunflower County closed. Triage tracts within 25 km under a $500k grant."
+                                      │
+                                      ▼
+ [Step 1: Spatial Filter] ──────────► BigQuery GIS ST_DISTANCE identifies affected census tracts <= 25 km
+                                      │
+                                      ▼
+ [Step 2: ML Gap Prediction] ───────► BigQuery ML predicts checkup_gap_pct_pts for each identified tract
+                                      │
+                                      ▼
+ [Step 3: Barrier Attribution] ─────► ML.EXPLAIN_PREDICT isolates top 3 feature drivers (e.g. no_device_share)
+                                      │
+                                      ▼
+ [Step 4: Triage Engine] ───────────► Rule-based matching pairs tract attributions to appropriate interventions:
+                                      • Cellular Tablet Kits (LTE present + device poverty)
+                                      • Telehealth Kiosks (Active safety-net / library nearby)
+                                      • Mobile Clinic Van (Dead zone + vehicle poverty + chronic disease)
+                                      • Wireline Grants (Broadband infrastructure deficit)
+                                      │
+                                      ▼
+ [Step 5: Post-hoc Equity Audit] ───► Joins audit_* demographics to ensure vulnerable populations are served
+                                      │
+                                      ▼
+ [Step 6: Gemini Synthesis] ────────► Generates ranked Intervention Allocation Plan + Board Justification Memo
+```
+
+---
+
+## 3. Team Workstream Breakdown (4 Lanes)
 
 | Lane | Focus | Key Deliverables |
 |---|---|---|
@@ -32,7 +128,7 @@ This project delivers an **AI Access-Equity Planning Assistant** built with Goog
 
 ---
 
-## 3. Step-by-Step Technical Roadmap
+## 4. Step-by-Step Technical Roadmap
 
 ### Phase 1: Data Loading & Validation (Minutes 0 - 30)
 1. Execute the loader script for Mississippi:
@@ -124,7 +220,7 @@ Wireline Subsidy      Mobile Health Clinic Van        Cellular Tablet Kit   Tele
 
 ---
 
-## 4. Key Milestones & Checklist
+## 5. Key Milestones & Checklist
 
 - [ ] **M1:** Mississippi dataset loaded and verified in BigQuery.
 - [ ] **M2:** `checkup_gap_model` trained with `ENABLE_GLOBAL_EXPLAIN = TRUE`.
