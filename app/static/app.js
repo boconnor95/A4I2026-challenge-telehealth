@@ -521,6 +521,10 @@ function setupChat() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: q, session_id: state.sessionId }),
       });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 150)}`);
+      }
       const data = await res.json();
       if (data.session_id) state.sessionId = data.session_id;
 

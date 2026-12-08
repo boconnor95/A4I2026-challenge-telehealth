@@ -150,4 +150,27 @@ pip install -r requirements.txt
 adk web . --allow_origins="*" --host 0.0.0.0 --port 8000
 ```
 
+---
+
+## 6. Automated Testing & Cloud Run Deployment
+
+### 6.1 Running the Automated Test Suite
+The standalone test suite validates frontend assets, BigQuery ML model diagnostics ($R^2$ honesty & zero target leakage), spatial and budget constraints, dead-zone safety guardrails, and conversational ADK agent endpoints.
+
+```bash
+# Run against the default live Cloud Run deployment (zero external pip dependencies):
+python3 tests/test_live_app.py
+
+# Or target a local/staging instance:
+TARGET_URL="http://localhost:8080" python3 tests/test_live_app.py
+```
+
+### 6.2 Safe Deploy Script (`deploy.sh`)
+`deploy.sh` executes pre-flight checks, runs pre-deploy regression tests, deploys container source to Google Cloud Run (`us-central1`), and verifies live health via the automated test suite before exiting:
+
+```bash
+chmod +x deploy.sh
+./deploy.sh
+```
+
 See [plan-01.md](plan-01.md) for the full architecture diagram, live BigQuery SQL definitions, and implementation checklist.
